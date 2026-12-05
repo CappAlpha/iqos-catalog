@@ -21,7 +21,12 @@ const platformState = vi.hoisted((): { USB_SUPPORT: TDeviceSupport } => ({
   },
 }));
 
-vi.mock("@/shared/config/platform", () => platformState);
+vi.mock(import("@/shared/config/platform"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  get USB_SUPPORT() {
+    return platformState.USB_SUPPORT;
+  },
+}));
 
 const CONNECTION_RESULT: IUsbConnectionResult = {
   device: {
@@ -180,6 +185,30 @@ describe("UsbM", () => {
     expect(usb.error).toBe("Access denied");
     expect(usb.batteryAvailable).toBe(false);
     expect(strategy.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires disconnect before reconnecting and ignores the old disconnect callback", async () => {
+    const firstStrategy = createStrategy();
+    const secondStrategy = createStrategy();
+    const getStrategy = vi
+      .fn()
+      .mockResolvedValueOnce(firstStrategy)
+      .mockResolvedValueOnce(secondStrategy);
+    const usb = new UsbM(getStrategy, logger);
+
+    await usb.connect();
+    await usb.connect();
+    expect(getStrategy).toHaveBeenCalledTimes(1);
+    expect(usb.isConnected).toBe(true);
+
+    await usb.disconnect();
+    expect(firstStrategy.disconnect).toHaveBeenCalledTimes(1);
+    await usb.connect();
+    firstStrategy.connect.mock.calls[0]?.[1]();
+
+    expect(secondStrategy.connect).toHaveBeenCalledTimes(1);
+    expect(usb.isConnected).toBe(true);
+    expect(usb.error).toBeNull();
   });
 
   it("ignores a battery result that completes after disconnect", async () => {

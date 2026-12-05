@@ -21,10 +21,7 @@ const CONNECTION_RESULT: IBluetoothConnectionResult = {
   },
 };
 
-class TestBluetoothStrategy extends BaseConnectionStrategy<
-  IBluetoothDeviceConfig,
-  IBluetoothConnectionResult
-> {
+class TestBluetoothStrategy extends BaseConnectionStrategy {
   protected readonly logPrefix = "[TestBluetooth]";
   protected readonly disconnectErrorMessage = "Ошибка тестового отключения";
   readonly disconnectPhysical = vi.fn(() => Promise.resolve());

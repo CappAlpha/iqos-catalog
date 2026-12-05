@@ -5,15 +5,13 @@ import { getErrorMessage } from "./getErrorMessage";
 /**
  * Общая реализация lifecycle для стратегий подключения к физическому устройству.
  *
- * Класс не знает деталей BLE или USB: конкретная стратегия предоставляет типы
- * конфигурации/результата и реализацию физического отключения.
+ * Конкретная стратегия предоставляет реализацию физического отключения.
  */
-export abstract class BaseConnectionStrategy<TConfig, TResult> {
+export abstract class BaseConnectionStrategy {
   protected abstract readonly logPrefix: string;
   protected abstract readonly disconnectErrorMessage: string;
 
   private onDisconnectCallback: (() => void) | null = null;
-  private isConnectionActive = false;
   private cleanupPromise: Promise<void> | null = null;
   private readonly logger: IAppLogger;
 
@@ -67,7 +65,6 @@ export abstract class BaseConnectionStrategy<TConfig, TResult> {
     action: () => Promise<TActionResult>,
   ): Promise<TActionResult> {
     this.onDisconnectCallback = onDisconnect;
-    this.isConnectionActive = true;
 
     try {
       return await action();
@@ -79,7 +76,7 @@ export abstract class BaseConnectionStrategy<TConfig, TResult> {
 
   /** Возвращает `true`, пока текущая попытка не была отменена или очищена. */
   protected isOperationActive(): boolean {
-    return this.isConnectionActive;
+    return this.onDisconnectCallback !== null;
   }
 
   /** Принудительно очищает transport state после позднего результата операции. */
@@ -95,19 +92,20 @@ export abstract class BaseConnectionStrategy<TConfig, TResult> {
   private async runCleanup(force = false): Promise<void> {
     if (this.cleanupPromise) return this.cleanupPromise;
 
-    const callback = this.onDisconnectCallback;
+    if (!this.isOperationActive() && !force) return;
     this.onDisconnectCallback = null;
-    this.isConnectionActive = false;
-    if (callback === null && !force) return;
 
     const cleanupPromise = (async () => {
       try {
         await this.beforeDisconnect?.();
+      } catch (error: unknown) {
+        this.logCleanupError(error);
+      }
+
+      try {
         await this.doDisconnect();
       } catch (error: unknown) {
-        this.logger.warn(
-          `${this.logPrefix} ${this.disconnectErrorMessage}: ${getErrorMessage(error, "неизвестная")}`,
-        );
+        this.logCleanupError(error);
       }
     })();
     this.cleanupPromise = cleanupPromise;
@@ -117,6 +115,12 @@ export abstract class BaseConnectionStrategy<TConfig, TResult> {
     } finally {
       this.cleanupPromise = null;
     }
+  }
+
+  private logCleanupError(error: unknown): void {
+    this.logger.warn(
+      `${this.logPrefix} ${this.disconnectErrorMessage}: ${getErrorMessage(error, "неизвестная")}`,
+    );
   }
 
   /**
@@ -129,20 +133,4 @@ export abstract class BaseConnectionStrategy<TConfig, TResult> {
   disconnect(): Promise<void> {
     return this.runCleanup();
   }
-
-  /**
-   * Подключает устройство через конкретную platform-specific стратегию.
-   *
-   * @param config конфигурация подключения;
-   * @param onDisconnect callback системного отключения;
-   * @returns данные подключённого устройства;
-   */
-  abstract connect(config: TConfig, onDisconnect: () => void): Promise<TResult>;
-
-  /**
-   * Читает текущий уровень батареи подключённого устройства.
-   *
-   * @returns уровень батареи в процентах или `null`, если значение недоступно;
-   */
-  abstract getBatteryLevel(): Promise<number | null>;
 }

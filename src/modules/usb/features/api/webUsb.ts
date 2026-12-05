@@ -8,7 +8,11 @@ import {
   CUSTOM_BATTERY_REQUEST,
   BATTERY_RESPONSE_LENGTH,
 } from "../model/constants";
-import type { IUsbConnectionResult, IUsbDeviceConfig } from "../model/types";
+import type {
+  IUsbConnectionResult,
+  IUsbDeviceConfig,
+  IUsbStrategy,
+} from "../model/types";
 
 const LOG_PREFIX = "[WebUSB]";
 
@@ -18,10 +22,7 @@ const LOG_PREFIX = "[WebUSB]";
  * Открывает выбранное устройство, переключает его конфигурацию, пытается
  * захватить интерфейс и читает заряд через vendor control transfer.
  */
-export class WebUsb extends BaseConnectionStrategy<
-  IUsbDeviceConfig,
-  IUsbConnectionResult
-> {
+export class WebUsb extends BaseConnectionStrategy implements IUsbStrategy {
   protected readonly logPrefix = LOG_PREFIX;
   protected readonly disconnectErrorMessage = "Ошибка при отключении USB";
 

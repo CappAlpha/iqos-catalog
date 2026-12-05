@@ -1,3 +1,4 @@
+import type { PluginListenerHandle } from "@capacitor/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AndroidNativeUsb } from "../../features/api/androidNativeUsb";
@@ -15,6 +16,15 @@ const { usbSerial } = vi.hoisted(() => ({
 vi.mock("@leeskies/capacitor-usb-serial", () => ({
   UsbSerial: usbSerial,
 }));
+
+const deviceConfig = { vendorId: 10073, productId: 3 };
+
+const mockOpenDevice = () => {
+  usbSerial.listDevices.mockResolvedValueOnce({
+    devices: [{ ...deviceConfig, deviceId: "device-id", hasPermission: true }],
+  });
+  usbSerial.open.mockResolvedValueOnce({ portId: "port-id" });
+};
 
 describe("AndroidNativeUsb", () => {
   const removeDetachListener = vi.fn();
@@ -177,5 +187,50 @@ describe("AndroidNativeUsb", () => {
     expect(onDisconnect).not.toHaveBeenCalled();
     expect(removeDetachListener).not.toHaveBeenCalled();
     expect(usbSerial.close).not.toHaveBeenCalled();
+  });
+
+  it("closes the port even if removing the detach listener fails", async () => {
+    mockOpenDevice();
+    removeDetachListener.mockRejectedValueOnce(new Error("Removal failed"));
+    const strategy = new AndroidNativeUsb();
+    const onDisconnect = vi.fn();
+
+    await strategy.connect(deviceConfig, onDisconnect);
+    await strategy.disconnect();
+    await strategy.disconnect();
+
+    expect(removeDetachListener).toHaveBeenCalledTimes(1);
+    expect(usbSerial.close).toHaveBeenCalledExactlyOnceWith({
+      portId: "port-id",
+    });
+    expect(onDisconnect).not.toHaveBeenCalled();
+  });
+
+  it("removes a detach listener that finishes registering after disconnect", async () => {
+    mockOpenDevice();
+    const registration = Promise.withResolvers<PluginListenerHandle>();
+    const registrationStarted = Promise.withResolvers<void>();
+    usbSerial.addListener.mockImplementationOnce(() => {
+      registrationStarted.resolve();
+      return registration.promise;
+    });
+    const strategy = new AndroidNativeUsb();
+    const onDisconnect = vi.fn();
+
+    const connecting = strategy.connect(deviceConfig, onDisconnect);
+    await registrationStarted.promise;
+    await strategy.disconnect();
+    const rejected = expect(connecting).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    registration.resolve({ remove: removeDetachListener });
+    await rejected;
+    await strategy.disconnect();
+
+    expect(removeDetachListener).toHaveBeenCalledTimes(1);
+    expect(usbSerial.close).toHaveBeenCalledExactlyOnceWith({
+      portId: "port-id",
+    });
+    expect(onDisconnect).not.toHaveBeenCalled();
   });
 });

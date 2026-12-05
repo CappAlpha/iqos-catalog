@@ -26,7 +26,6 @@ export const UsbConnect = observer(() => {
   const [dismissedError, setDismissedError] = useState<string | null>(null);
   const {
     isConnected,
-    isConnecting,
     isDisconnecting,
     isSupported,
     error,
@@ -35,7 +34,7 @@ export const UsbConnect = observer(() => {
     disconnect,
   } = usbM;
 
-  const isDisabled = isConnecting || isDisconnecting || !isSupported;
+  const isDisabled = status !== "disconnected" || !isSupported;
 
   const handleConnect = () => {
     setDismissedError(null);

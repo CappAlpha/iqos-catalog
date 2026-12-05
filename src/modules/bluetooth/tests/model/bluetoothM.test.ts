@@ -18,7 +18,12 @@ const platformState = vi.hoisted((): { BLUETOOTH_SUPPORT: TDeviceSupport } => ({
   },
 }));
 
-vi.mock("@/shared/config/platform", () => platformState);
+vi.mock(import("@/shared/config/platform"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  get BLUETOOTH_SUPPORT() {
+    return platformState.BLUETOOTH_SUPPORT;
+  },
+}));
 
 const CONNECTION_RESULT: IBluetoothConnectionResult = {
   device: { id: "device-id", name: "IQOS" },
@@ -130,6 +135,30 @@ describe("BluetoothM", () => {
     expect(bluetooth.error).toBe("Access denied");
     expect(bluetooth.batteryLevel).toBeNull();
     expect(strategy.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires disconnect before reconnecting and ignores the old disconnect callback", async () => {
+    const firstStrategy = createStrategy();
+    const secondStrategy = createStrategy();
+    const getStrategy = vi
+      .fn()
+      .mockResolvedValueOnce(firstStrategy)
+      .mockResolvedValueOnce(secondStrategy);
+    const bluetooth = new BluetoothM(getStrategy, logger);
+
+    await bluetooth.connect();
+    await bluetooth.connect();
+    expect(getStrategy).toHaveBeenCalledTimes(1);
+    expect(bluetooth.isConnected).toBe(true);
+
+    await bluetooth.disconnect();
+    expect(firstStrategy.disconnect).toHaveBeenCalledTimes(1);
+    await bluetooth.connect();
+    firstStrategy.connect.mock.calls[0]?.[1]();
+
+    expect(secondStrategy.connect).toHaveBeenCalledTimes(1);
+    expect(bluetooth.isConnected).toBe(true);
+    expect(bluetooth.error).toBeNull();
   });
 
   it("cancels a connection through cancelIfConnecting", async () => {

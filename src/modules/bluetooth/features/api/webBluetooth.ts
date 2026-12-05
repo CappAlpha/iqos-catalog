@@ -23,10 +23,7 @@ const GATT_CONNECT_TIMEOUT = 10_000;
  * в `notifyDisconnected()` базового класса.
  */
 export class WebBluetooth
-  extends BaseConnectionStrategy<
-    IBluetoothDeviceConfig,
-    IBluetoothConnectionResult
-  >
+  extends BaseConnectionStrategy
   implements IBluetoothStrategy
 {
   protected readonly logPrefix = LOG_PREFIX;

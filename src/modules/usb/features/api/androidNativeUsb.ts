@@ -4,7 +4,11 @@ import { UsbSerial } from "@leeskies/capacitor-usb-serial";
 import { BaseConnectionStrategy } from "@/shared/lib/baseConnectionStrategy";
 import { logsM } from "@/shared/lib/logger";
 
-import type { IUsbConnectionResult, IUsbDeviceConfig } from "../model/types";
+import type {
+  IUsbConnectionResult,
+  IUsbDeviceConfig,
+  IUsbStrategy,
+} from "../model/types";
 
 const LOG_PREFIX = "[NativeUSB]";
 
@@ -14,10 +18,10 @@ const LOG_PREFIX = "[NativeUSB]";
  * Ищет устройство по `vendorId/productId`, запрашивает permission при
  * необходимости и открывает native USB-порт.
  */
-export class AndroidNativeUsb extends BaseConnectionStrategy<
-  IUsbDeviceConfig,
-  IUsbConnectionResult
-> {
+export class AndroidNativeUsb
+  extends BaseConnectionStrategy
+  implements IUsbStrategy
+{
   protected readonly logPrefix = LOG_PREFIX;
   protected readonly disconnectErrorMessage = "Ошибка при отключении USB";
 
@@ -79,10 +83,19 @@ export class AndroidNativeUsb extends BaseConnectionStrategy<
       this.activePortKey = connection.portId;
       this.activeDeviceId = targetDevice.deviceId;
       logsM.success(`${LOG_PREFIX} USB-порт открыт: ${connection.portId}.`);
-      this.detachListener = await UsbSerial.addListener(
+      const detachListener = await UsbSerial.addListener(
         "detached",
         this.handleDetached,
       );
+      if (!this.isOperationActive()) {
+        try {
+          await detachListener.remove();
+        } catch (error) {
+          logsM.error(`${LOG_PREFIX} Ошибка при снятии USB-слушателя.`, error);
+        }
+        throw new DOMException("Подключение отменено.", "AbortError");
+      }
+      this.detachListener = detachListener;
 
       return {
         device: {

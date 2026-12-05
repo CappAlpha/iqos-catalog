@@ -74,6 +74,7 @@ export class UsbM {
   };
 
   private readonly reset = (error: string | null = null) => {
+    this.#strategy = null;
     this.device = null;
     this.status = "disconnected";
     this.error = error;
@@ -95,7 +96,7 @@ export class UsbM {
   };
 
   connect = async () => {
-    if (this.isConnecting || this.isDisconnecting) {
+    if (this.status !== "disconnected") {
       this.#logsM.warn(
         `[USB_M] Повторное подключение отклонено. Статус: ${this.status}`,
       );
@@ -133,7 +134,7 @@ export class UsbM {
       this.#strategy = strategy;
 
       const result = await actionPromiseWithTimeout(
-        strategy.connect(USB_CONFIG, this.handleDisconnect),
+        strategy.connect(USB_CONFIG, () => this.handleDisconnect(connectionId)),
         USB_CONNECT_TIMEOUT_MS,
         CONNECT_TIMEOUT_MESSAGE,
       );
@@ -164,6 +165,7 @@ export class UsbM {
         );
       });
 
+      if (this.#isStale(connectionId)) return;
       runInAction(() =>
         this.reset(
           this.isCancelled(err)
@@ -174,16 +176,13 @@ export class UsbM {
     }
   };
 
-  private readonly handleDisconnect = () => {
+  private readonly handleDisconnect = (connectionId: number) => {
+    if (this.#isStale(connectionId) || !this.#strategy) return;
     this.#currentConnectionId++;
 
     runInAction(() => {
-      if (this.status === "disconnecting") {
-        this.reset();
-      } else {
-        this.#logsM.warn(`[USB_M] ${CONNECTION_LOST_MESSAGE}`);
-        this.reset(CONNECTION_LOST_MESSAGE);
-      }
+      this.#logsM.warn(`[USB_M] ${CONNECTION_LOST_MESSAGE}`);
+      this.reset(CONNECTION_LOST_MESSAGE);
     });
   };
 

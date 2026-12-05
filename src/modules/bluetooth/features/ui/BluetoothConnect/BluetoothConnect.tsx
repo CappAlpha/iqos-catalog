@@ -26,7 +26,6 @@ export const BluetoothConnect = observer(() => {
   const [dismissedError, setDismissedError] = useState<string | null>(null);
   const {
     isConnected,
-    isConnecting,
     isDisconnecting,
     isSupported,
     error,
@@ -36,7 +35,7 @@ export const BluetoothConnect = observer(() => {
     cancelIfConnecting,
   } = bluetoothM;
 
-  const isDisabled = isConnecting || isDisconnecting || !isSupported;
+  const isDisabled = status !== "disconnected" || !isSupported;
 
   const handleConnect = () => {
     setDismissedError(null);

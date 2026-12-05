@@ -24,10 +24,7 @@ const LOG_PREFIX = "[NativeBluetooth]";
  * транслируется в `notifyDisconnected()` базового класса.
  */
 export class NativeBluetooth
-  extends BaseConnectionStrategy<
-    IBluetoothDeviceConfig,
-    IBluetoothConnectionResult
-  >
+  extends BaseConnectionStrategy
   implements IBluetoothStrategy
 {
   protected readonly logPrefix = LOG_PREFIX;

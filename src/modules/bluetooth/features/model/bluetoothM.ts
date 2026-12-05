@@ -83,6 +83,7 @@ export class BluetoothM {
   };
 
   private readonly reset = (error: string | null = null) => {
+    this.#strategy = null;
     this.device = null;
     this.status = "disconnected";
     this.error = error;
@@ -116,7 +117,7 @@ export class BluetoothM {
   };
 
   connect = async () => {
-    if (this.isConnecting || this.isDisconnecting) {
+    if (this.status !== "disconnected") {
       this.#logsM.warn(
         `[BLE_M] Отклонён повторный вызов connect. Статус: ${this.status}`,
       );
@@ -156,7 +157,11 @@ export class BluetoothM {
       this.#strategy = strategy;
 
       const result = await actionPromiseWithTimeout(
-        strategy.connect(DEVICE_CONFIG, this.handleDisconnect, signal),
+        strategy.connect(
+          DEVICE_CONFIG,
+          () => this.handleDisconnect(connectionId),
+          signal,
+        ),
         BLE_CONNECT_TIMEOUT_MS,
         CONNECT_TIMEOUT_MESSAGE,
       );
@@ -194,6 +199,7 @@ export class BluetoothM {
         );
       });
 
+      if (this.isStale(connectionId)) return;
       runInAction(() =>
         this.reset(
           this.isCancelled(err)
@@ -204,18 +210,15 @@ export class BluetoothM {
     }
   };
 
-  private readonly handleDisconnect = () => {
+  private readonly handleDisconnect = (connectionId: number) => {
+    if (this.isStale(connectionId) || !this.#strategy) return;
     this.#currentConnectionId++;
 
     this.abortActiveConnection();
 
     runInAction(() => {
-      if (this.status === "disconnecting") {
-        this.reset();
-      } else {
-        this.#logsM.warn(`[BLE_M] ${CONNECTION_LOST_MESSAGE}`);
-        this.reset(CONNECTION_LOST_MESSAGE);
-      }
+      this.#logsM.warn(`[BLE_M] ${CONNECTION_LOST_MESSAGE}`);
+      this.reset(CONNECTION_LOST_MESSAGE);
     });
   };
 

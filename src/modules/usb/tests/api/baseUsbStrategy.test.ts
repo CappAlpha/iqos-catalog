@@ -19,10 +19,7 @@ const CONNECTION_RESULT: IUsbConnectionResult = {
   batteryLevel: null,
 };
 
-class TestUsbStrategy extends BaseConnectionStrategy<
-  IUsbDeviceConfig,
-  IUsbConnectionResult
-> {
+class TestUsbStrategy extends BaseConnectionStrategy {
   protected readonly logPrefix = "[TestUSB]";
   protected readonly disconnectErrorMessage = "Ошибка тестового отключения";
   readonly disconnectPhysical = vi.fn(() => Promise.resolve());
