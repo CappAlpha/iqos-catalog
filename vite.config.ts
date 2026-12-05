@@ -79,9 +79,5 @@ export default defineConfig(({ mode }) => {
         "@": path.resolve(import.meta.dirname, "src"),
       },
     },
-    test: {
-      environment: "node",
-      include: ["src/**/*.test.ts"],
-    },
   };
 });
