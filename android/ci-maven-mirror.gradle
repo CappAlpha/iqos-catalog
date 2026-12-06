@@ -1,0 +1,12 @@
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+def useMavenCentralMirror = { repositories ->
+    repositories.withType(MavenArtifactRepository)
+        .matching { it.url?.host == 'repo.maven.apache.org' }
+        .configureEach { it.setUrl('https://maven-central.storage-download.googleapis.com/maven2/') }
+}
+
+gradle.beforeProject { project ->
+    useMavenCentralMirror(project.buildscript.repositories)
+    useMavenCentralMirror(project.repositories)
+}
