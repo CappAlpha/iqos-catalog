@@ -10,6 +10,7 @@ export const TransitionNavLink = ({
   onPreloadRoute,
   onMouseEnter,
   onTouchStart,
+  onFocus,
   ...props
 }: ITransitionNavLinkProps) => {
   const handlePreload = () => {
@@ -25,6 +26,10 @@ export const TransitionNavLink = ({
       onMouseEnter={(e) => {
         handlePreload();
         onMouseEnter?.(e);
+      }}
+      onFocus={(e) => {
+        handlePreload();
+        onFocus?.(e);
       }}
       onTouchStart={(e) => {
         handlePreload();

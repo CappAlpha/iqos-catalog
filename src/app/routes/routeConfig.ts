@@ -14,6 +14,8 @@ export type TRoutePath = (typeof ROUTES)[keyof typeof ROUTES];
 
 export const preloadRoute = (to: string): void => {
   const cleanPath = to.split("?")[0].split("#")[0] as TRoutePath;
+  if (!Object.hasOwn(routeLoaders, cleanPath)) return;
+
   const loader = routeLoaders[cleanPath];
   if (loader) {
     void loader().catch((error: unknown) => {
