@@ -8,6 +8,8 @@ import { BLUETOOTH_SUPPORT, ROUTES, USB_SUPPORT } from "@/shared/config";
 import type { TDeviceUnavailableReason } from "@/shared/config/types";
 import { Header, type IHeaderLinkItem } from "@/shared/ui/Header";
 
+import { preloadRoute } from "../../routes/routeConfig";
+
 const BLUETOOTH_UNAVAILABLE_MESSAGES: Record<TDeviceUnavailableReason, string> =
   {
     "native-platform-unsupported":
@@ -56,5 +58,11 @@ export const AppHeader = observer(() => {
     },
   ];
 
-  return <Header links={links} logoTo={ROUTES.CATALOG} />;
+  return (
+    <Header
+      links={links}
+      logoTo={ROUTES.CATALOG}
+      onPreloadRoute={preloadRoute}
+    />
+  );
 });

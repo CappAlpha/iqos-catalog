@@ -1,6 +1,5 @@
 import clsx from "clsx";
 
-import { preloadRoute } from "@/app/routes/routeConfig";
 import { LogoIqos, LogoLil } from "@/assets/icons";
 import { useViewport } from "@/shared/hooks/useViewport";
 
@@ -22,9 +21,10 @@ export interface IHeaderLinkItem {
 interface IHeaderProps {
   links: IHeaderLinkItem[];
   logoTo: string;
+  onPreloadRoute?: ((to: string) => void) | undefined;
 }
 
-export const Header = ({ links, logoTo }: IHeaderProps) => {
+export const Header = ({ links, logoTo, onPreloadRoute }: IHeaderProps) => {
   const { isMobile, isMobileM } = useViewport();
   const logoPlacement = !isMobileM ? "outside" : isMobile ? "hidden" : "split";
 
@@ -33,7 +33,7 @@ export const Header = ({ links, logoTo }: IHeaderProps) => {
       key="logo"
       to={logoTo}
       className={s.logo}
-      onPreloadRoute={preloadRoute}
+      onPreloadRoute={onPreloadRoute}
     >
       <LogoIqos />
       <LogoLil />
@@ -83,7 +83,7 @@ export const Header = ({ links, logoTo }: IHeaderProps) => {
       <TransitionNavLink
         key={link.to}
         to={link.to}
-        onPreloadRoute={preloadRoute}
+        onPreloadRoute={onPreloadRoute}
         className={({ isActive, isPending }) =>
           clsx(s.navLink, { [s.active]: isActive, [s.pending]: isPending })
         }

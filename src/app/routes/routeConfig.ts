@@ -17,7 +17,11 @@ export const preloadRoute = (to: string): void => {
   if (!Object.hasOwn(routeLoaders, cleanPath)) return;
 
   const loader = routeLoaders[cleanPath];
-  void loader();
+  if (loader) {
+    void loader().catch((error: unknown) => {
+      console.warn(`Ошибка предзагрузки маршрута ${cleanPath}`, error);
+    });
+  }
 };
 
 const lazyRoute = (path: TRoutePath) => async () => {
