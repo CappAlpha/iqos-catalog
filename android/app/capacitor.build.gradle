@@ -15,7 +15,6 @@ dependencies {
     implementation project(':capacitor-filesystem')
     implementation project(':capacitor-preferences')
     implementation project(':capawesome-team-capacitor-file-opener')
-    implementation project(':leeskies-capacitor-usb-serial')
 
 }
 

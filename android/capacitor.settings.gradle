@@ -19,6 +19,3 @@ project(':capacitor-preferences').projectDir = new File('../node_modules/.pnpm/@
 
 include ':capawesome-team-capacitor-file-opener'
 project(':capawesome-team-capacitor-file-opener').projectDir = new File('../node_modules/.pnpm/@capawesome-team+capacitor-_e9f56bf1aae2522ae7782b781c3d1952/node_modules/@capawesome-team/capacitor-file-opener/android')
-
-include ':leeskies-capacitor-usb-serial'
-project(':leeskies-capacitor-usb-serial').projectDir = new File('../node_modules/.pnpm/@leeskies+capacitor-usb-serial@0.2.0_@capacitor+core@9.1.0/node_modules/@leeskies/capacitor-usb-serial/android')

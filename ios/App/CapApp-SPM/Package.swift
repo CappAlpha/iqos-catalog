@@ -17,8 +17,7 @@ let package = Package(
         .package(name: "CapacitorFileTransfer", path: "../../../node_modules/.pnpm/@capacitor+file-transfer@3.0.0_@capacitor+core@9.1.0/node_modules/@capacitor/file-transfer"),
         .package(name: "CapacitorFilesystem", path: "../../../node_modules/.pnpm/@capacitor+filesystem@9.0.0_@capacitor+core@9.1.0/node_modules/@capacitor/filesystem"),
         .package(name: "CapacitorPreferences", path: "../../../node_modules/.pnpm/@capacitor+preferences@9.0.2_@capacitor+core@9.1.0/node_modules/@capacitor/preferences"),
-        .package(name: "CapawesomeTeamCapacitorFileOpener", path: "../../../node_modules/.pnpm/@capawesome-team+capacitor-_e9f56bf1aae2522ae7782b781c3d1952/node_modules/@capawesome-team/capacitor-file-opener"),
-        .package(name: "LeeskiesCapacitorUsbSerial", path: "../../../node_modules/.pnpm/@leeskies+capacitor-usb-serial@0.2.0_@capacitor+core@9.1.0/node_modules/@leeskies/capacitor-usb-serial")
+        .package(name: "CapawesomeTeamCapacitorFileOpener", path: "../../../node_modules/.pnpm/@capawesome-team+capacitor-_e9f56bf1aae2522ae7782b781c3d1952/node_modules/@capawesome-team/capacitor-file-opener")
     ],
     targets: [
         .target(
@@ -31,8 +30,7 @@ let package = Package(
                 .product(name: "CapacitorFileTransfer", package: "CapacitorFileTransfer"),
                 .product(name: "CapacitorFilesystem", package: "CapacitorFilesystem"),
                 .product(name: "CapacitorPreferences", package: "CapacitorPreferences"),
-                .product(name: "CapawesomeTeamCapacitorFileOpener", package: "CapawesomeTeamCapacitorFileOpener"),
-                .product(name: "LeeskiesCapacitorUsbSerial", package: "LeeskiesCapacitorUsbSerial")
+                .product(name: "CapawesomeTeamCapacitorFileOpener", package: "CapawesomeTeamCapacitorFileOpener")
             ]
         )
     ]
