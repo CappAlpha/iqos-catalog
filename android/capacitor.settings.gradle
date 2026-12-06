@@ -2,6 +2,7 @@
 include ':capacitor-android'
 project(':capacitor-android').projectDir = new File('../node_modules/.pnpm/@capacitor+android@9.1.0_@capacitor+core@9.1.0/node_modules/@capacitor/android/capacitor')
 
+
 include ':capacitor-community-bluetooth-le'
 project(':capacitor-community-bluetooth-le').projectDir = new File('../node_modules/.pnpm/@capacitor-community+blueto_1846f8d2436d69fe897c822161416172/node_modules/@capacitor-community/bluetooth-le/android')
 
@@ -18,4 +19,4 @@ include ':capacitor-preferences'
 project(':capacitor-preferences').projectDir = new File('../node_modules/.pnpm/@capacitor+preferences@9.0.2_@capacitor+core@9.1.0/node_modules/@capacitor/preferences/android')
 
 include ':capawesome-team-capacitor-file-opener'
-project(':capawesome-team-capacitor-file-opener').projectDir = new File('../node_modules/.pnpm/@capawesome-team+capacitor-_e9f56bf1aae2522ae7782b781c3d1952/node_modules/@capawesome-team/capacitor-file-opener/android')
+project(':capawesome-team-capacitor-file-opener').projectDir = new File('../node_modules/.pnpm/@capawesome-team+capacitor-_7927c5713e897050aab465d2553fdd5a/node_modules/@capawesome-team/capacitor-file-opener/android')
