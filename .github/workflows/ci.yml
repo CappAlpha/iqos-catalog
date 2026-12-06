@@ -87,6 +87,12 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
+      - name: Set up Android SDK Platform 37
+        run: |
+          if [ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0"
+          fi
+
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm run build:capacitor

@@ -30,7 +30,7 @@
 
 **2. Сборка debug APK для Android**
 
-Понадобятся JDK 21 и Android SDK Platform 36. Используйте готовый Android-проект из каталога `android/`.
+Понадобятся JDK 21 и Android SDK Platform 37.0. Используйте готовый Android-проект из каталога `android/`. APK поддерживает Android 8.0 (API 26) и новее.
 
 1. Установите зависимости командой `pnpm install`.
 2. Выполните `pnpm build:capacitor` из корня проекта. Команда соберёт веб-ресурсы и синхронизирует нативный проект.
