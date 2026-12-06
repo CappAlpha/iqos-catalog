@@ -28,50 +28,17 @@
 - Для сборки проекта: `pnpm build`
 - **Готовую веб-версию (desktop, mobile) можно посмотреть по ссылке: `https://cappalpha.github.io/iqos-catalog/`**
 
-**2. Сборка мобильного приложения для Android (требуется Android Studio):**
+**2. Сборка debug APK для Android**
 
-- Установите зависимости: `pnpm install`
-- Соберите проект: `pnpm build:capacitor`
-- Добавить android config `pnpm exec cap add android`
-- Синхронизируйте изменения с Android Studio: `pnpm exec cap sync`
-- Откройте проект в Android Studio: `pnpm exec cap open android`
-- Сделать сборку стартового проекта
-- В android/build.gradle добавить:
+Понадобятся JDK 21 и Android SDK Platform 36. Используйте готовый Android-проект из каталога `android/`.
 
-```
-allprojects {
-    repositories {
-        google()
-        mavenCentral()
-        maven { url 'https://jitpack.io' }
-    }
-}
-```
+1. Установите зависимости командой `pnpm install`.
+2. Выполните `pnpm build:capacitor` из корня проекта. Команда соберёт веб-ресурсы и синхронизирует нативный проект.
+3. Перейдите в `android/` и выполните `./gradlew assembleDebug` на Linux или macOS. В PowerShell на Windows используйте `.\gradlew.bat assembleDebug`.
 
-Если уже есть этот блок кода в файле, то важно добавить туда именно `maven { url 'https://jitpack.io' }`
+Готовый APK находится в `android/app/build/outputs/apk/debug/app-debug.apk`. Для запуска на устройстве или эмуляторе откройте проект из корня командой `pnpm exec cap open android` и запустите приложение в Android Studio.
 
-Если Bluetooth требует геолокацию.
-В android/app/src/main/AndroidManifest.xml добавить в самом верху:
-
-```
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-          xmlns:tools="http://schemas.android.com/tools">
-```
-
-В Permissions:
-
-```
-<uses-permission android:name="android.permission.BLUETOOTH_SCAN"
-                 android:usesPermissionFlags="neverForLocation"
-                 tools:targetApi="s" />
-<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-
-<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="30" />
-<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
-```
-
-- В Android Studio запустите эмулятор или соберите APK-файл.
-- **Готовый для тестирования APK с последней версией приложения находится в корне проекта `iqos-mvp.apk`.**
+CI прикладывает `app-debug.apk` к GitHub Release `v1.0.<номер запуска>`.
 
 ## Описание архитектуры
 

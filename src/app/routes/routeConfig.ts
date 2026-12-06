@@ -16,7 +16,9 @@ export const preloadRoute = (to: string): void => {
   const cleanPath = to.split("?")[0].split("#")[0] as TRoutePath;
   const loader = routeLoaders[cleanPath];
   if (loader) {
-    void loader();
+    void loader().catch((error: unknown) => {
+      console.warn(`Ошибка предзагрузки маршрута ${cleanPath}`, error);
+    });
   }
 };
 
