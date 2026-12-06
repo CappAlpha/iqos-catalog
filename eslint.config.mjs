@@ -49,9 +49,7 @@ export default [
       ],
 
       ...pluginMobx.configs.recommended.rules,
-      "mobx/exhaustive-make-observable": "warn",
       "mobx/unconditional-make-observable": "error",
-      "mobx/missing-make-observable": "error",
       "mobx/missing-observer": "off",
 
       "@typescript-eslint/consistent-type-imports": "warn",

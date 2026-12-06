@@ -1,4 +1,4 @@
-import { makeAutoObservable, observable, runInAction } from "mobx";
+import { makeAutoObservable, observableRef, runInAction } from "mobx";
 
 import { USB_SUPPORT } from "@/shared/config/platform";
 import { actionPromiseWithTimeout } from "@/shared/lib/actionPromiseWithTimeout";
@@ -43,7 +43,7 @@ export class UsbM {
   constructor(getStrategy: () => Promise<IUsbStrategy>, logsM: IAppLogger) {
     this.#getStrategy = getStrategy;
     this.#logsM = logsM;
-    makeAutoObservable(this, { device: observable.ref });
+    makeAutoObservable(this, { device: observableRef });
   }
 
   get isConnected() {

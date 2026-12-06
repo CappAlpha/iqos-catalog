@@ -1,4 +1,4 @@
-import { makeAutoObservable, observable, runInAction } from "mobx";
+import { makeAutoObservable, observableRef, runInAction } from "mobx";
 
 import { BLUETOOTH_SUPPORT } from "@/shared/config/platform";
 import { actionPromiseWithTimeout } from "@/shared/lib/actionPromiseWithTimeout";
@@ -51,8 +51,8 @@ export class BluetoothM {
     this.#logsM = logsM;
 
     makeAutoObservable(this, {
-      device: observable.ref,
-      deviceInfo: observable.ref,
+      device: observableRef,
+      deviceInfo: observableRef,
     });
   }
 
