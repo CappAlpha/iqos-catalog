@@ -7,19 +7,18 @@ export const IS_IOS = IS_CAPACITOR && cap?.getPlatform?.() === "ios";
 export const IS_ANDROID = IS_CAPACITOR && cap?.getPlatform?.() === "android";
 
 const getDeviceSupport = (
-  nativePlatformSupported: boolean,
-  plugin: string,
+  nativePlugin: string | null,
   webApiSupported: boolean,
 ): TDeviceSupport => {
   if (IS_CAPACITOR) {
-    if (!nativePlatformSupported) {
+    if (nativePlugin === null) {
       return {
         transport: null,
         unavailableReason: "native-platform-unsupported",
       };
     }
 
-    return cap?.isPluginAvailable?.(plugin)
+    return cap?.isPluginAvailable?.(nativePlugin)
       ? { transport: "native", unavailableReason: null }
       : { transport: null, unavailableReason: "native-plugin-unavailable" };
   }
@@ -30,13 +29,14 @@ const getDeviceSupport = (
 };
 
 export const USB_SUPPORT = getDeviceSupport(
-  IS_ANDROID,
-  "UsbSerial",
+  null,
   typeof navigator !== "undefined" && !!navigator.usb,
 );
 
+export const SHOW_USB =
+  USB_SUPPORT.unavailableReason !== "native-platform-unsupported";
+
 export const BLUETOOTH_SUPPORT = getDeviceSupport(
-  IS_ANDROID || IS_IOS,
-  "BluetoothLe",
+  IS_ANDROID || IS_IOS ? "BluetoothLe" : null,
   typeof navigator !== "undefined" && !!navigator.bluetooth,
 );

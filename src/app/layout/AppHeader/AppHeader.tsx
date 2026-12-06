@@ -4,7 +4,12 @@ import { BluetoothIcon, CartIcon, CatalogIcon, USBIcon } from "@/assets/icons";
 import { bluetoothM } from "@/modules/bluetooth/features/model/bluetoothM";
 import { cartM } from "@/modules/cart/features/model/cartM";
 import { usbM } from "@/modules/usb/features/model/usbM";
-import { BLUETOOTH_SUPPORT, ROUTES, USB_SUPPORT } from "@/shared/config";
+import {
+  BLUETOOTH_SUPPORT,
+  ROUTES,
+  SHOW_USB,
+  USB_SUPPORT,
+} from "@/shared/config";
 import type { TDeviceUnavailableReason } from "@/shared/config/types";
 import { Header, type IHeaderLinkItem } from "@/shared/ui/Header";
 
@@ -21,7 +26,7 @@ const BLUETOOTH_UNAVAILABLE_MESSAGES: Record<TDeviceUnavailableReason, string> =
 
 const USB_UNAVAILABLE_MESSAGES: Record<TDeviceUnavailableReason, string> = {
   "native-platform-unsupported":
-    "USB-подключение доступно только в Android-приложении.",
+    "USB-подключение недоступно на этой платформе.",
   "native-plugin-unavailable": "В приложении не установлен модуль USB.",
   "web-api-unavailable": "Браузер или текущая среда не поддерживает Web USB.",
 };
@@ -39,7 +44,10 @@ export const AppHeader = observer(() => {
           ? undefined
           : BLUETOOTH_UNAVAILABLE_MESSAGES[BLUETOOTH_SUPPORT.unavailableReason],
     },
-    {
+  ];
+
+  if (SHOW_USB) {
+    links.push({
       to: ROUTES.USB,
       text: "USB",
       Icon: USBIcon,
@@ -48,15 +56,16 @@ export const AppHeader = observer(() => {
         USB_SUPPORT.unavailableReason === null
           ? undefined
           : USB_UNAVAILABLE_MESSAGES[USB_SUPPORT.unavailableReason],
-    },
-    {
-      to: ROUTES.CART,
-      text: "Корзина",
-      Icon: CartIcon,
-      badgeCount: cartM.uniqueItemsCount,
-      isBadgeUpdating: cartM.isCartUpdating,
-    },
-  ];
+    });
+  }
+
+  links.push({
+    to: ROUTES.CART,
+    text: "Корзина",
+    Icon: CartIcon,
+    badgeCount: cartM.uniqueItemsCount,
+    isBadgeUpdating: cartM.isCartUpdating,
+  });
 
   return (
     <Header

@@ -1,12 +1,14 @@
 import type { RouteObject } from "react-router";
 
-import { ROUTES } from "@/shared/config";
+import { ROUTES, SHOW_USB } from "@/shared/config";
 
 const routeLoaders = {
   [ROUTES.CATALOG]: () => import("@/modules/catalog/pages/catalogRoute"),
   [ROUTES.CART]: () => import("@/modules/cart/pages/ui/cart"),
   [ROUTES.BLUETOOTH]: () => import("@/modules/bluetooth/pages/ui/bluetooth"),
-  [ROUTES.USB]: () => import("@/modules/usb/pages/ui/usb"),
+  [ROUTES.USB]: SHOW_USB
+    ? () => import("@/modules/usb/pages/ui/usb")
+    : undefined,
 } as const;
 
 export type TRoutePath = (typeof ROUTES)[keyof typeof ROUTES];
@@ -23,14 +25,17 @@ export const preloadRoute = (to: string): void => {
   }
 };
 
-const lazyRoute = (path: TRoutePath) => async () => {
-  const module = await routeLoaders[path]();
-  const { default: Component, ...route } = module;
-  return { Component, ...route };
-};
-
 export const lazyRouteChildren = (): RouteObject[] =>
-  Object.keys(routeLoaders).map((path) => ({
-    path,
-    lazy: lazyRoute(path as TRoutePath),
-  }));
+  Object.entries(routeLoaders).flatMap(([path, loader]) => {
+    if (!loader) return [];
+
+    return [
+      {
+        path,
+        lazy: async () => {
+          const { default: Component, ...route } = await loader();
+          return { Component, ...route };
+        },
+      },
+    ];
+  });
