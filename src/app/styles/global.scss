@@ -2,6 +2,8 @@
 @use "./colors";
 @use "./variables";
 
+$route-fade-out-duration: 140ms;
+
 @font-face {
   font-family: "IQOS";
   src: url("../../assets/fonts/IQOS-Regular.woff2") format("woff2");
@@ -40,8 +42,9 @@ body {
   *,
   ::before,
   ::after,
-  ::view-transition-old(root),
-  ::view-transition-new(root) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -109,7 +112,9 @@ body[data-no-scroll="true"] {
 }
 
 ::view-transition-old(root),
-::view-transition-new(root) {
+::view-transition-new(root),
+::view-transition-old(route),
+::view-transition-new(route) {
   mix-blend-mode: normal;
 }
 
@@ -119,6 +124,30 @@ body[data-no-scroll="true"] {
 
 ::view-transition-new(root) {
   @include showOpacity;
+}
+
+::view-transition-group(route) {
+  animation-duration: $route-fade-out-duration;
+  animation-timing-function: step-end;
+}
+
+::view-transition-old(route) {
+  @include hideOpacity($route-fade-out-duration, ease-out);
+  animation-fill-mode: forwards;
+}
+
+::view-transition-new(route) {
+  @include showOpacity(160ms, ease-out);
+  animation-fill-mode: both;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation-delay: $route-fade-out-duration;
+  }
+}
+
+.route-transition-active::view-transition-old(root),
+.route-transition-active::view-transition-new(root) {
+  animation: none;
 }
 
 [data-rich-colors="true"][data-sonner-toast][data-styled="true"]

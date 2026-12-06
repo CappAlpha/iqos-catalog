@@ -1,89 +1,80 @@
-import { runInAction, reaction } from "mobx";
-import { useEffect } from "react";
-import { useSearchParams } from "react-router";
+import { reaction } from "mobx";
+import { useEffect, useLayoutEffect } from "react";
+import {
+  createPath,
+  useHref,
+  useLocation,
+  useNavigation,
+  useSearchParams,
+} from "react-router";
+
+import { isNavigationPending } from "@/shared/lib/navigationInstrumentation";
 
 import {
-  normalizeSort,
-  normalizePage,
+  applyCatalogSearchParams,
   getCleanCatsParam,
 } from "../lib/catalogPage";
 import { catalogM } from "../model/catalogM";
+import { CATALOG_DEFAULT } from "../model/constants";
 
 export const useCatalogUrlSync = () => {
+  const { state: navigationState } = useNavigation();
+  const location = useLocation();
+  const committedHref = useHref(location);
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // URL -> Store
-  useEffect(() => {
-    const urlCatRaw = searchParams.get("cat");
-    const urlCatsStr = getCleanCatsParam(urlCatRaw);
-    const urlSort = normalizeSort(searchParams.get("sort"));
-    const urlPage = normalizePage(searchParams.get("page"));
-
-    runInAction(() => {
-      if ((catalogM.selectedCategoriesQuery || null) !== urlCatsStr) {
-        catalogM.selectedCategoryIds.clear();
-        if (urlCatsStr) {
-          urlCatsStr.split(",").forEach((id) => catalogM.setCategory(id));
-        }
-      }
-
-      if (catalogM.sort !== urlSort) catalogM.setSort(urlSort);
-      if (catalogM.page !== urlPage) catalogM.setPage(urlPage);
-    });
+  useLayoutEffect(() => {
+    applyCatalogSearchParams(searchParams);
   }, [searchParams]);
 
-  // Store -> URL
   useEffect(() => {
-    const dispose = reaction(
+    if (navigationState !== "idle") return;
+
+    return reaction(
       () => ({
         catsStr: catalogM.selectedCategoriesQuery,
         sort: catalogM.sort,
         page: catalogM.page,
         isSuccess: catalogM.catalogQuery.isSuccess,
         totalPages: catalogM.totalPages,
+        navigationPending: isNavigationPending(),
       }),
-      ({ catsStr, sort, page, isSuccess, totalPages }) => {
-        if (!isSuccess) return;
-
-        const maxPage = totalPages || 1;
-
-        if (page > maxPage) {
-          runInAction(() => {
-            catalogM.setPage(maxPage);
-          });
+      ({ catsStr, sort, page, isSuccess, totalPages, navigationPending }) => {
+        if (
+          !isSuccess ||
+          navigationPending ||
+          createPath(window.location) !== committedHref
+        ) {
           return;
         }
 
-        setSearchParams(
-          (prevParams) => {
-            const nextParams = new URLSearchParams(prevParams);
+        if (page > totalPages) {
+          catalogM.setPage(totalPages);
+          return;
+        }
 
-            const updates = {
-              cat: getCleanCatsParam(catsStr),
-              sort: sort === normalizeSort(null) ? null : sort,
-              page: page > 1 ? String(page) : null,
-            };
+        const nextParams = new URLSearchParams(window.location.search);
+        const currentParams = nextParams.toString();
+        const updates = {
+          cat: getCleanCatsParam(catsStr),
+          sort: sort === CATALOG_DEFAULT.sort ? null : sort,
+          page: page > CATALOG_DEFAULT.page ? String(page) : null,
+        };
 
-            let hasChanged = false;
+        for (const [key, value] of Object.entries(updates)) {
+          if (nextParams.get(key) === value) continue;
+          if (value === null) {
+            nextParams.delete(key);
+          } else {
+            nextParams.set(key, value);
+          }
+        }
 
-            for (const [key, value] of Object.entries(updates)) {
-              if (nextParams.get(key) !== value) {
-                if (value === null) {
-                  nextParams.delete(key);
-                } else {
-                  nextParams.set(key, value);
-                }
-                hasChanged = true;
-              }
-            }
-
-            return hasChanged ? nextParams : prevParams;
-          },
-          { replace: true },
-        );
+        if (nextParams.toString() !== currentParams) {
+          setSearchParams(nextParams, { replace: true });
+        }
       },
+      { fireImmediately: true },
     );
-
-    return dispose;
-  }, [setSearchParams]);
+  }, [committedHref, location.key, navigationState, setSearchParams]);
 };

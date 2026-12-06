@@ -1,6 +1,7 @@
 import { createBrowserRouter, RouterProvider } from "react-router";
 
 import { ROUTER_BASENAME } from "@/shared/config";
+import { navigationInstrumentation } from "@/shared/lib/navigationInstrumentation";
 import { PageLoader } from "@/shared/ui/PageLoader";
 
 import { AppHeader } from "../layout/AppHeader";
@@ -29,7 +30,7 @@ const router = createBrowserRouter(
       ],
     },
   ],
-  { basename: ROUTER_BASENAME },
+  { basename: ROUTER_BASENAME, instrumentations: [navigationInstrumentation] },
 );
 
 export const AppRoutes = () => <RouterProvider router={router} />;

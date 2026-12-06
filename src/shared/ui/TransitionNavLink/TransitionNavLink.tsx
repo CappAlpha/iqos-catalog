@@ -1,6 +1,9 @@
 import { NavLink, type NavLinkProps } from "react-router";
 
-export interface ITransitionNavLinkProps extends NavLinkProps {
+export interface ITransitionNavLinkProps extends Omit<
+  NavLinkProps,
+  "viewTransition"
+> {
   onPreloadRoute?: ((to: string) => void) | undefined;
 }
 
@@ -21,8 +24,6 @@ export const TransitionNavLink = ({
   return (
     <NavLink
       to={to}
-      // TODO: fix
-      viewTransition={true}
       onMouseEnter={(e) => {
         handlePreload();
         onMouseEnter?.(e);

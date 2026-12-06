@@ -10,17 +10,19 @@ BProgress.configure({
 });
 
 export const PageProgressBar = ({ state }: Pick<Navigation, "state">) => {
+  const isNavigating = state !== "idle";
+
   useEffect(() => {
-    if (state === "loading" || state === "submitting") {
-      BProgress.start();
-    } else {
+    if (!isNavigating) {
       BProgress.done();
+      return;
     }
 
+    BProgress.start();
     return () => {
       BProgress.done();
     };
-  }, [state]);
+  }, [isNavigating]);
 
   return null;
 };

@@ -54,6 +54,7 @@ Environment files, including `.env.example` and `.env`, are protected by the glo
 
 ## Styling Conventions
 
+- The catalog product grid intentionally shows skeletons while the feed loads and on any actual change to categories, sorting, or page, including changes restored from the URL. Cached data still uses the skeleton as the transition between result sets. Apply the URL state before rendering the incoming catalog so the route animation shows the correct filters and loading state from its first visible frame.
 - Prefer `var(--vh)` for viewport-relative heights. It uses `1svh` when supported and falls back to `1vh`. For widths, follow the surrounding styles, which use `var(--vw)` and `vw`.
 - Class composition: use the `clsx` utility for conditional or multiple styles.
 

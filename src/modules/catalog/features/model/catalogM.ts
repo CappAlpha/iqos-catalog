@@ -327,12 +327,22 @@ class CatalogM {
     });
   };
 
-  setCategory = (id: string) => {
-    if (this.selectedCategoryIds.has(id)) return;
+  applyRouteFilters = (
+    categoryIds: ReadonlySet<string>,
+    sort: TSortKey,
+    page: number,
+  ) => {
+    const nextCategoryIds = [...categoryIds];
+    const categoriesChanged =
+      this.selectedCategoryIds.size !== categoryIds.size ||
+      nextCategoryIds.some((id) => !this.selectedCategoryIds.has(id));
+
+    if (!categoriesChanged && this.sort === sort && this.page === page) return;
 
     this.updateWithTransition(() => {
-      this.selectedCategoryIds.add(id);
-      this.page = CATALOG_DEFAULT.page;
+      if (categoriesChanged) this.selectedCategoryIds.replace(nextCategoryIds);
+      this.sort = sort;
+      this.page = page;
     });
   };
 

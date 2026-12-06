@@ -103,6 +103,10 @@
     background: var(--light-gray);
   }
 
+  &.pending {
+    color: var(--accent-color);
+  }
+
   &.active {
     color: var(--accent-color);
     background: var(--light-gray);

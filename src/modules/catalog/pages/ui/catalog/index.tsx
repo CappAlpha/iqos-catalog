@@ -37,7 +37,6 @@ const CatalogPage = observer(() => {
 
       <div className={clsx(s.wrap, error && s.wrapError)}>
         {showDesktopFilters && <FiltersDesktop />}
-
         <CatalogGrid />
       </div>
 
