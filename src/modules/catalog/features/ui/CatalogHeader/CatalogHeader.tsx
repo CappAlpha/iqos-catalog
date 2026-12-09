@@ -14,15 +14,17 @@ export const CatalogHeader = observer(({ onScrollToTop }: IProps) => {
 
   return (
     <div className={s.root}>
-      <h1 className={s.title}>Каталог</h1>
+      <div className={s.titleWrap}>
+        <h1 className={s.title}>Каталог</h1>
+        {isReserveCatalog && (
+          <p className={s.notice}>
+            Показан резервный каталог. Цены и наличие могут отличаться от
+            актуальных.
+          </p>
+        )}
+      </div>
 
       {!error && <CatalogToolbar onScrollToTop={onScrollToTop} />}
-      {isReserveCatalog && (
-        <p className={s.notice}>
-          Показан резервный каталог. Цены и наличие могут отличаться от
-          актуальных.
-        </p>
-      )}
     </div>
   );
 });

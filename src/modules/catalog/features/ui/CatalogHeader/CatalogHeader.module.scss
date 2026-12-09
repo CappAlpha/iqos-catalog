@@ -12,6 +12,14 @@
   }
 }
 
+.titleWrap {
+  display: flex;
+  flex-direction: row;
+  gap: clamp(10px, 3vw, 30px);
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
 .notice {
   grid-column: 1 / -1;
   color: var(--gray);
