@@ -35,7 +35,7 @@ export const CatalogSort = ({
       renderTrigger={({ selectedOption, isOpen, toggle }) => (
         <button
           type="button"
-          className={clsx(s.trigger, isOpen && s.open)}
+          className={s.trigger}
           onClick={toggle}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
@@ -48,7 +48,9 @@ export const CatalogSort = ({
           ) : (
             <>
               <span className={s.value}>{selectedOption?.label}</span>
-              <ChevronDownIcon className={s.chevron} />
+              <span className={s.chevron}>
+                <ChevronDownIcon />
+              </span>
             </>
           )}
         </button>

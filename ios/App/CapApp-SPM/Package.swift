@@ -11,13 +11,13 @@ let package = Package(
             targets: ["CapApp-SPM"])
     ],
     dependencies: [
-        .package(name: "capacitor-ios", path: "../../../node_modules/@capacitor/ios"),
-        .package(name: "CapacitorCommunityBluetoothLe", path: "../../../node_modules/.pnpm/@capacitor-community+blueto_1846f8d2436d69fe897c822161416172/node_modules/@capacitor-community/bluetooth-le"),
-        .package(name: "CapacitorApp", path: "../../../node_modules/.pnpm/@capacitor+app@9.0.2_@capacitor+core@9.1.0/node_modules/@capacitor/app"),
-        .package(name: "CapacitorFileTransfer", path: "../../../node_modules/.pnpm/@capacitor+file-transfer@3.0.0_@capacitor+core@9.1.0/node_modules/@capacitor/file-transfer"),
-        .package(name: "CapacitorFilesystem", path: "../../../node_modules/.pnpm/@capacitor+filesystem@9.0.0_@capacitor+core@9.1.0/node_modules/@capacitor/filesystem"),
-        .package(name: "CapacitorPreferences", path: "../../../node_modules/.pnpm/@capacitor+preferences@9.0.2_@capacitor+core@9.1.0/node_modules/@capacitor/preferences"),
-        .package(name: "CapawesomeTeamCapacitorFileOpener", path: "../../../node_modules/.pnpm/@capawesome-team+capacitor-_7927c5713e897050aab465d2553fdd5a/node_modules/@capawesome-team/capacitor-file-opener")
+        .package(name: "capacitor-ios", path: "symlinks/capacitor-ios"),
+        .package(name: "CapacitorCommunityBluetoothLe", path: "../../../node_modules/.pnpm/@capacitor-community+blueto_e273e7b754a2cd382375bf6f0adedf82/node_modules/@capacitor-community/bluetooth-le"),
+        .package(name: "CapacitorApp", path: "../../../node_modules/.pnpm/@capacitor+app@9.0.2_@capacitor+core@9.1.1/node_modules/@capacitor/app"),
+        .package(name: "CapacitorFileTransfer", path: "../../../node_modules/.pnpm/@capacitor+file-transfer@3.0.0_@capacitor+core@9.1.1/node_modules/@capacitor/file-transfer"),
+        .package(name: "CapacitorFilesystem", path: "../../../node_modules/.pnpm/@capacitor+filesystem@9.0.0_@capacitor+core@9.1.1/node_modules/@capacitor/filesystem"),
+        .package(name: "CapacitorPreferences", path: "../../../node_modules/.pnpm/@capacitor+preferences@9.0.2_@capacitor+core@9.1.1/node_modules/@capacitor/preferences"),
+        .package(name: "CapawesomeTeamCapacitorFileOpener", path: "../../../node_modules/.pnpm/@capawesome-team+capacitor-_0d881c50f579be35ca09504ebb36c0f1/node_modules/@capawesome-team/capacitor-file-opener")
     ],
     targets: [
         .target(

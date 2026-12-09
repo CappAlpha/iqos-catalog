@@ -29,6 +29,7 @@ export const CounterBtns = ({
     <div className={clsx(s.root, className)}>
       <Button
         className={s.counterBtn}
+        noPadding
         onClick={onDecrease}
         disabled={disabled}
         loading={isDecLoading}
@@ -48,6 +49,7 @@ export const CounterBtns = ({
 
       <Button
         className={s.counterBtn}
+        noPadding
         onClick={onIncrease}
         disabled={disabled}
         loading={isIncLoading}

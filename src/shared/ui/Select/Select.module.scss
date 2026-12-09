@@ -1,74 +1,93 @@
 .root {
+  --select-open-duration: 150ms;
+  --select-close-duration: 100ms;
+  --select-active-bg: color-mix(in srgb, var(--accent-color) 14%, var(--white));
+
   position: relative;
   z-index: 1;
 }
 
 .options {
-  @include absolute(
-    96%,
-    0,
-    $left: 0,
-    $transform: translateY(-8px),
-    $z-index: 100
-  );
+  @include absolute(calc(100% + 6px), 0, $left: 0, $z-index: 100);
   max-height: 200px;
+  padding: 4px;
   overflow-y: auto;
   overflow-x: hidden;
   background: var(--white);
-  border: 1px solid var(--gray-border);
-  border-top: 0;
-  border-radius: 0 0 var(--select-radius, 10px) var(--select-radius, 10px);
+  border: 1px solid var(--light-gray-border);
+  border-radius: var(--select-radius, 10px);
+  box-shadow:
+    0 2px 6px var(--gray-shadow),
+    0 8px 20px var(--gray-shadow);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition:
-    opacity 0.3s ease-in-out,
-    transform 0.3s ease-in-out,
-    visibility 0.3s ease-in-out;
+  transform: translateY(var(--select-enter-offset, -4px));
+  transition-property: opacity, transform, visibility;
+  transition-duration: var(--select-close-duration);
+  transition-timing-function: ease-in;
 
   &.open {
     pointer-events: auto;
     opacity: 1;
     visibility: visible;
     transform: translateY(0);
+    transition-property: opacity, transform;
+    transition-duration: var(--select-open-duration);
+    transition-timing-function: ease-out;
   }
 
   @include scrollbar;
-
-  &::-webkit-scrollbar-track {
-    border-radius: 0 0 var(--select-radius, 10px) 0;
-  }
 }
 
 .openUp .options {
-  top: auto;
-  bottom: calc(100% + 8px);
-  border-top: 1px solid var(--gray-border);
-  border-radius: var(--select-radius, 10px);
-  transform: translateY(8px);
+  --select-enter-offset: 4px;
 
-  &.open {
-    transform: translateY(0);
-  }
+  top: auto;
+  bottom: calc(100% + 6px);
 }
 
 .option {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
-  padding: 10px 12px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: calc(var(--select-radius, 10px) - 4px);
   color: var(--dark-gray);
   font-size: 14px;
   line-height: 1.25;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.3s ease;
+  transition: background-color var(--select-close-duration) ease-out;
 
   @include hoverDevice {
-    background-color: var(--accent-color);
+    background-color: color-mix(in srgb, var(--light-gray) 35%, var(--white));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--dark-gray);
+    outline-offset: -2px;
+  }
+
+  &::after {
+    flex: none;
+    width: 6px;
+    height: 10px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    opacity: 0;
+    transform: rotate(45deg);
+    content: "";
   }
 
   &.selected {
-    background-color: var(--accent-color);
-    font-weight: 500;
+    background-color: var(--select-active-bg);
+
+    &::after {
+      opacity: 1;
+    }
   }
 }

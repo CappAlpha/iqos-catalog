@@ -10,13 +10,25 @@
   padding: 6px;
 }
 
-.counterBtn {
+.root .counterBtn {
   @include expandableArea;
   width: var(--counter-button-size);
   height: var(--counter-button-size);
   font-size: 24px;
   line-height: 1;
   user-select: none;
+  transition:
+    box-shadow 160ms ease-out,
+    opacity 160ms ease-out;
+
+  &:enabled {
+    @include hoverDevice {
+      color: var(--black);
+      background-color: var(--accent-color);
+      box-shadow: 0 0 0 2px
+        color-mix(in srgb, var(--accent-color) 36%, transparent);
+    }
+  }
 }
 
 .quantity {
@@ -28,7 +40,6 @@
 
 .updatingText {
   @include skeleton;
-  width: var(--counter-value-width);
   border-radius: 6px;
 }
 

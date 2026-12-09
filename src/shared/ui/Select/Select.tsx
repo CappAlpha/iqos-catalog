@@ -38,8 +38,14 @@ export const Select = <T extends string | number>({
   placement = "bottom",
 }: ISelectProps<T>) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [previousPlacement, setPreviousPlacement] = useState(placement);
   const selectRef = useRef<HTMLDivElement>(null);
   const selectedOption = options.find((option) => option.id === value);
+
+  if (placement !== previousPlacement) {
+    setPreviousPlacement(placement);
+    setIsOpen(false);
+  }
 
   useOutsideClick(() => setIsOpen(false), selectRef);
 
@@ -62,8 +68,10 @@ export const Select = <T extends string | number>({
     >
       {renderTrigger({ selectedOption, isOpen, disabled, toggle })}
       <ul
+        key={placement}
         className={clsx(s.options, isOpen && s.open, menuClassName)}
         role="listbox"
+        inert={!isOpen}
       >
         {options.map(({ id, label }) => (
           <li key={id}>

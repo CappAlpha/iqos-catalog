@@ -18,6 +18,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   width: 100%;
   height: var(--catalog-control-size);
   padding: 10px 12px;
@@ -30,9 +31,23 @@
   line-height: 1.25;
   text-align: left;
   -webkit-tap-highlight-color: transparent;
+  transition-property: background-color, border-color;
+  transition-duration: var(--select-close-duration);
+  transition-timing-function: ease-in;
 
   @include hoverDevice {
     border-color: var(--accent-color);
+  }
+
+  &[aria-expanded="true"] {
+    background-color: var(--select-active-bg);
+    transition-duration: var(--select-open-duration);
+    transition-timing-function: ease-out;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--dark-gray);
+    outline-offset: -2px;
   }
 }
 
@@ -43,25 +58,15 @@
 }
 
 .chevron {
-  @include absolute(
-    $top: calc(50%),
-    $right: 12px,
-    $transform: translateY(-50%)
-  );
-  width: 14px;
-  height: 10px;
-  margin-left: 12px;
+  flex: 0 0 14px;
   color: var(--gray);
-  transition: transform 0.2s ease-in-out;
+  transition: transform var(--select-close-duration) ease-in;
 
-  .open & {
-    transform: translateY(-50%) rotate(180deg);
+  [aria-expanded="true"] & {
+    transform: rotate(180deg);
+    transition-duration: var(--select-open-duration);
+    transition-timing-function: ease-out;
   }
-}
-
-.root:not(.compact) .open {
-  border-radius: var(--catalog-control-radius) var(--catalog-control-radius) 0 0;
-  border-bottom-color: transparent;
 }
 
 .compact .trigger {
@@ -84,5 +89,4 @@
   width: max-content;
   min-width: 220px;
   max-width: min(280px, calc(100vw - 32px));
-  border-radius: var(--catalog-control-radius);
 }
