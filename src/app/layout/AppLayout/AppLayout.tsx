@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigation } from "react-router";
 
 import { PageLoader } from "@/shared/ui/PageLoader";
 import { PageProgressBar } from "@/shared/ui/PageProgressBar";
+import { ScrollToTop } from "@/shared/ui/ScrollToTop";
 
 import { AppHeader } from "../AppHeader";
 
@@ -20,7 +21,7 @@ export const AppLayout = () => {
   const isNavigating = state === "loading" || state === "submitting";
 
   return (
-    <>
+    <div className={s.root}>
       <PageProgressBar state={state} />
       <AppHeader />
       <ViewTransition
@@ -35,7 +36,8 @@ export const AppLayout = () => {
           <Outlet />
         </div>
       </ViewTransition>
+      {!isNavigating && <ScrollToTop className={s.scrollToTop} />}
       {isNavigating && <PageLoader />}
-    </>
+    </div>
   );
 };

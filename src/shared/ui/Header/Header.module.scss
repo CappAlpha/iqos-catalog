@@ -11,11 +11,8 @@
     position: fixed;
     top: auto;
     bottom: 0;
+    height: var(--bottom-nav-height);
     border-radius: 16px 16px 0 0;
-  }
-
-  @include breakpoint(mobile-s) {
-    height: var(--header-height-mobile);
   }
 }
 

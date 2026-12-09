@@ -1,3 +1,31 @@
+.root {
+  --scroll-to-top-size: 45px;
+  --floating-action-right: calc(
+    clamp(12px, 2vw, 32px) + env(safe-area-inset-right, 0px)
+  );
+  --floating-action-left: calc(
+    clamp(12px, 2vw, 32px) + env(safe-area-inset-left, 0px)
+  );
+  --floating-action-bottom: calc(
+    var(--bottom-nav-height) + 12px + env(safe-area-inset-bottom, 0px)
+  );
+}
+
+@include breakpoint(mobile-m) {
+  .root:has(.scrollToTop) {
+    --page-bottom-clearance: calc(
+      var(--floating-action-bottom) + var(--scroll-to-top-size) + 8px
+    );
+  }
+}
+
 .route[inert] {
   opacity: 0;
+}
+
+.scrollToTop {
+  position: fixed;
+  right: var(--floating-action-right);
+  bottom: var(--floating-action-bottom);
+  z-index: 40;
 }

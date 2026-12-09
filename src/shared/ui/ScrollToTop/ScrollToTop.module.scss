@@ -1,0 +1,42 @@
+.root {
+  display: grid;
+  grid-template: 40px / 40px;
+  place-content: end;
+  place-items: center;
+  width: var(--scroll-to-top-size, 45px);
+  height: var(--scroll-to-top-size, 45px);
+  border-radius: 7px;
+  color: var(--white);
+  touch-action: manipulation;
+
+  &::before {
+    grid-area: 1 / 1;
+    place-self: stretch;
+    border-radius: inherit;
+    background: var(--dark-gray);
+    box-shadow: 0 2px 8px var(--gray-shadow);
+    content: "";
+  }
+
+  svg {
+    grid-area: 1 / 1;
+    width: 13px;
+    transform: rotate(180deg);
+  }
+
+  &:active,
+  &:focus-visible {
+    background: var(--accent-color);
+    color: var(--dark-gray);
+  }
+
+  @include hoverDevice {
+    background: var(--accent-color);
+    color: var(--dark-gray);
+  }
+
+  &:focus-visible::before {
+    outline: 2px solid var(--dark-gray);
+    outline-offset: -2px;
+  }
+}

@@ -1,11 +1,22 @@
+@use "./mixins" as *;
+
 :root {
   interpolate-size: allow-keywords;
 
   --header-height: 70px;
   --header-height-mobile: 50px;
+  --bottom-nav-height: 0px;
 
   --vh: 1vh;
   --vw: 1vw;
+
+  @include breakpoint(mobile-m) {
+    --bottom-nav-height: var(--header-height);
+  }
+
+  @include breakpoint(mobile-s) {
+    --bottom-nav-height: var(--header-height-mobile);
+  }
 }
 
 @supports (height: 1svh) {

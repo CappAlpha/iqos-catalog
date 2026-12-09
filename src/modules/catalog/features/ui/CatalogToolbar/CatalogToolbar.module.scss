@@ -33,17 +33,13 @@
 .controls.floating {
   position: fixed;
   top: auto;
-  right: clamp(8px, 2vw, 32px);
-  bottom: calc(var(--header-height) + 16px);
-  left: auto;
+  right: auto;
+  bottom: var(--floating-action-bottom);
+  left: var(--floating-action-left);
   grid-template-columns: auto var(--catalog-control-size);
   gap: 0;
   width: auto;
   outline-color: var(--gray-border);
-
-  @include breakpoint(mobile-s) {
-    bottom: calc(var(--header-height-mobile) + 8px);
-  }
 
   .filterButton {
     border-radius: calc(var(--catalog-control-radius) - 1px) 0 0

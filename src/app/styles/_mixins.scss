@@ -68,7 +68,8 @@ $breakpoints: (
 @mixin wrapPage {
   max-width: 1480px;
   margin-inline: auto;
-  padding-block: clamp(20px, 2.5vw, 40px) 100px;
+  padding-block: clamp(20px, 2.5vw, 40px)
+    max(100px, var(--page-bottom-clearance, 0px));
   padding-inline: clamp(16px, 2.5vw, 40px);
 }
 

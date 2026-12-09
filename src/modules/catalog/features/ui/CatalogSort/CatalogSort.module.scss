@@ -1,5 +1,9 @@
 .root {
   --select-radius: var(--catalog-control-radius);
+
+  &.compact {
+    position: static;
+  }
 }
 
 .rootSkeleton {
@@ -84,9 +88,12 @@
 }
 
 .root .compactMenu {
-  right: 0;
-  left: auto;
+  right: auto;
+  left: 0;
   width: max-content;
   min-width: 220px;
-  max-width: min(280px, calc(100vw - 32px));
+  max-width: min(
+    280px,
+    calc(100vw - var(--floating-action-left) - var(--floating-action-right))
+  );
 }
