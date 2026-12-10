@@ -114,7 +114,8 @@ body[data-no-scroll="true"] {
 ::view-transition-old(root),
 ::view-transition-new(root),
 ::view-transition-old(route),
-::view-transition-new(route) {
+::view-transition-new(route),
+::view-transition-new(mobile-header) {
   mix-blend-mode: normal;
 }
 
@@ -148,6 +149,15 @@ body[data-no-scroll="true"] {
 .route-transition-active::view-transition-old(root),
 .route-transition-active::view-transition-new(root) {
   animation: none;
+}
+
+::view-transition-group(mobile-header),
+::view-transition-new(mobile-header) {
+  animation: none;
+}
+
+::view-transition-old(mobile-header) {
+  display: none;
 }
 
 [data-rich-colors="true"][data-sonner-toast][data-styled="true"]
