@@ -16,44 +16,26 @@ import type {
 
 const LOG_PREFIX = "[WebUSB]";
 
-/**
- * USB-стратегия для браузеров с поддержкой WebUSB.
- *
- * Открывает выбранное устройство, переключает его конфигурацию, пытается
- * захватить интерфейс и читает заряд через vendor control transfer.
- */
 export class WebUsb extends BaseConnectionStrategy implements IUsbStrategy {
   protected readonly logPrefix = LOG_PREFIX;
   protected readonly disconnectErrorMessage = "Ошибка при отключении USB";
-
-  /** Создаёт стратегию WebUSB с общим logger приложения. */
-  constructor() {
-    super(logsM);
-  }
 
   private device: USBDevice | null = null;
   private isInterfaceClaimed = false;
   private batteryAvailable = false;
 
-  /**
-   * Запрашивает USB-устройство и подготавливает его к обмену данными.
-   *
-   * @param config конфигурация USB-устройства; используется текущим сценарием
-   * выбора устройства при включении production-фильтров;
-   * @param onDisconnect callback физического отключения устройства;
-   * @returns метаданные выбранного устройства и начальный уровень батареи;
-   * @throws если браузер отменил выбор или устройство не удалось открыть;
-   */
+  constructor() {
+    super(logsM);
+  }
+
   connect = async (
-    config: IUsbDeviceConfig,
+    _config: IUsbDeviceConfig,
     onDisconnect: () => void,
   ): Promise<IUsbConnectionResult> => {
     return this.withDisconnectCallback(onDisconnect, async () => {
       const device = await navigator.usb.requestDevice({
-        // TODO: remove comment on release, need all devices for test now
-        filters: [
-          //config
-        ],
+        // TODO: вернуть фильтр по VID/PID перед релизом. Для тестов доступны все устройства.
+        filters: [],
       });
 
       logsM.success(
@@ -65,12 +47,13 @@ export class WebUsb extends BaseConnectionStrategy implements IUsbStrategy {
       }
 
       this.device = device;
-      await this.configureWebUsbDevice(device);
+      await this.openAndConfigureDevice(device);
 
       if (!this.isOperationActive()) {
         await this.cleanupTransport();
         throw new DOMException("Подключение отменено.", "AbortError");
       }
+
       navigator.usb.addEventListener("disconnect", this.handleDisconnect);
 
       const batteryLevel = await this.getBatteryLevel();
@@ -89,13 +72,7 @@ export class WebUsb extends BaseConnectionStrategy implements IUsbStrategy {
     });
   };
 
-  /**
-   * Читает заряд через vendor-specific control transfer.
-   *
-   * @returns заряд в процентах или `null`, если интерфейс не захвачен,
-   * ответ пустой либо устройство не поддерживает запрос;
-   */
-  getBatteryLevel = async () => {
+  getBatteryLevel = async (): Promise<number | null> => {
     this.batteryAvailable = false;
     if (!this.device || !this.isInterfaceClaimed) return null;
 
@@ -104,26 +81,27 @@ export class WebUsb extends BaseConnectionStrategy implements IUsbStrategy {
         CUSTOM_BATTERY_REQUEST,
         BATTERY_RESPONSE_LENGTH,
       );
+      if (result.status !== "ok") return null;
 
-      if (result.status === "ok" && result.data && result.data.byteLength > 0) {
-        const level = normalizeBatteryLevel(result.data.getUint8(0));
-        if (level === null) {
-          logsM.warn(`${LOG_PREFIX} Получено некорректное значение заряда.`);
-          return null;
-        }
+      const { data } = result;
+      if (!data || data.byteLength === 0) return null;
 
-        this.batteryAvailable = true;
-        logsM.success(`${LOG_PREFIX} Заряд батареи: ${level}%.`);
-        return level;
+      const level = normalizeBatteryLevel(data.getUint8(0));
+      if (level === null) {
+        logsM.warn(`${LOG_PREFIX} Получено некорректное значение заряда.`);
+        return null;
       }
+
+      this.batteryAvailable = true;
+      logsM.success(`${LOG_PREFIX} Заряд батареи: ${level}%.`);
+      return level;
     } catch (error) {
       logsM.error(`${LOG_PREFIX} Ошибка при чтении заряда устройства.`, error);
+      return null;
     }
-    return null;
   };
 
-  /** Открывает устройство, выбирает конфигурацию и пытается захватить интерфейс. */
-  private readonly configureWebUsbDevice = async (device: USBDevice) => {
+  private readonly openAndConfigureDevice = async (device: USBDevice) => {
     await device.open();
     if (device.configuration?.configurationValue !== DEFAULT_CONFIGURATION) {
       await device.selectConfiguration(DEFAULT_CONFIGURATION);
@@ -143,35 +121,30 @@ export class WebUsb extends BaseConnectionStrategy implements IUsbStrategy {
     }
   };
 
-  /** Передаёт физическое отключение выбранного устройства в общий lifecycle. */
   private readonly handleDisconnect = (event: USBConnectionEvent) => {
     if (this.device && event.device === this.device) {
       this.notifyDisconnected();
     }
   };
 
-  /** Снимает browser listener перед закрытием USB-устройства. */
   protected override readonly beforeDisconnect = () => {
     navigator.usb.removeEventListener("disconnect", this.handleDisconnect);
   };
 
-  /** Закрывает WebUSB-устройство и очищает локальное состояние стратегии. */
   protected override readonly doDisconnect = async () => {
     const deviceToClose = this.device;
     this.device = null;
     this.isInterfaceClaimed = false;
     this.batteryAvailable = false;
+    if (!deviceToClose) return;
 
-    if (deviceToClose) {
-      await deviceToClose.close().catch((err: unknown) => {
-        const errorMessage = err instanceof Error ? err.message : String(err);
-        if (
-          !errorMessage.includes("disconnected") &&
-          !errorMessage.includes("NotFound")
-        ) {
-          logsM.error(`${LOG_PREFIX} Ошибка при закрытии USB-устройства.`, err);
-        }
-      });
-    }
+    await deviceToClose.close().catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes("disconnected") || message.includes("NotFound")) {
+        return;
+      }
+
+      logsM.error(`${LOG_PREFIX} Ошибка при закрытии USB-устройства.`, error);
+    });
   };
 }
