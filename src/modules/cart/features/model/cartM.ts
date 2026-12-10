@@ -1,4 +1,11 @@
-import { makeAutoObservable, autorun, runInAction, toJS } from "mobx";
+import {
+  autorun,
+  compareShallow,
+  computed,
+  makeAutoObservable,
+  runInAction,
+  toJS,
+} from "mobx";
 import { queryClient } from "mobx-tanstack-query/preset";
 
 import { fetchCatalog } from "@/modules/catalog/features/api/fetchCatalog";
@@ -15,14 +22,17 @@ import { storage } from "../lib/getStorage";
 import { CART_STORAGE_KEY, ORDERS_STORAGE_KEY } from "./constants";
 import type { TCartItem, TOrder } from "./types";
 
-type TGlobalActionType = "checkout" | "clear" | null;
+type TGlobalActionType = "checkout" | "clear";
 type TCartActionType = "add" | "inc" | "dec" | "remove";
+
+const CART_TRANSITION_MS = 400;
+const UNDO_TRANSITION_MS = 600;
 
 const getProductKey = (product: TProduct): string =>
   `${product.originalId ?? product.id}:::${product.name.trim()}`;
 
 class CartM {
-  items: TCartItem[] = [];
+  displayedItems: TCartItem[] = [];
   orderHistory: TOrder[] = [];
   isInitialized = false;
   isLoadingStorage = false;
@@ -32,21 +42,25 @@ class CartM {
   recentOrderId: string | null = null;
 
   activeTransitions = new Map<string, TCartActionType>();
-  globalAction: TGlobalActionType = null;
+  globalAction: TGlobalActionType | null = null;
 
   #globalTimer: ReturnType<typeof setTimeout> | null = null;
-  readonly #cartItemsTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #itemTimers = new Map<string, ReturnType<typeof setTimeout>>();
   #recentOrderTimer: ReturnType<typeof setTimeout> | null = null;
   #storageWriteQueue: Promise<void> = Promise.resolve();
   #undoGeneration = 0;
   #catalogProducts = new Map<string, TProduct>();
 
   constructor() {
-    makeAutoObservable(this, {}, { autoBind: true });
+    makeAutoObservable(
+      this,
+      { items: computed({ equals: compareShallow }) },
+      { autoBind: true },
+    );
 
     autorun(() => {
       if (!this.isInitialized) return;
-      const value = JSON.stringify(toJS(this.items));
+      const value = JSON.stringify(this.items);
       this.persist(CART_STORAGE_KEY, value);
     });
 
@@ -68,8 +82,7 @@ class CartM {
 
   private runGlobalTransition(
     action: TGlobalActionType,
-    updateFn: () => void,
-    ms = 400,
+    applyChange: () => void,
   ) {
     if (this.#globalTimer) clearTimeout(this.#globalTimer);
 
@@ -79,40 +92,47 @@ class CartM {
 
     this.#globalTimer = setTimeout(() => {
       runInAction(() => {
-        updateFn();
+        applyChange();
         this.globalAction = null;
         this.#globalTimer = null;
       });
-    }, ms);
+    }, CART_TRANSITION_MS);
   }
 
-  private updateItemWithTransition(
+  private startItemTransition(
     productId: string,
     action: TCartActionType,
-    callbacks: { onStart?: () => void; onEnd?: () => void } = {},
-    ms = 400,
+    {
+      duration = CART_TRANSITION_MS,
+      onComplete,
+    }: { duration?: number; onComplete?: () => void } = {},
   ) {
+    if (this.activeTransitions.get(productId) === "remove") {
+      // Re-adding a product replaces the card that is still animating out.
+      this.removeDisplayedItem(productId);
+    }
     this.activeTransitions.set(productId, action);
 
-    const currentTimer = this.#cartItemsTimers.get(productId);
+    const currentTimer = this.#itemTimers.get(productId);
     if (currentTimer) clearTimeout(currentTimer);
-
-    callbacks.onStart?.();
 
     const timer = setTimeout(() => {
       runInAction(() => {
-        callbacks.onEnd?.();
+        if (action === "remove") this.removeDisplayedItem(productId);
         this.activeTransitions.delete(productId);
-        this.#cartItemsTimers.delete(productId);
+        this.#itemTimers.delete(productId);
+        onComplete?.();
       });
-    }, ms);
+    }, duration);
 
-    this.#cartItemsTimers.set(productId, timer);
+    this.#itemTimers.set(productId, timer);
   }
 
-  initStore = () => {
-    return this.loadStore();
-  };
+  private removeDisplayedItem(productId: string) {
+    this.displayedItems = this.displayedItems.filter(
+      ({ product }) => product.id !== productId,
+    );
+  }
 
   loadStore = async () => {
     if (this.isInitialized || this.isLoadingStorage) return;
@@ -127,7 +147,7 @@ class CartM {
       ]);
 
       runInAction(() => {
-        this.items = parseCartItems(parseSafe<unknown>(cart, []));
+        this.displayedItems = parseCartItems(parseSafe<unknown>(cart, []));
         this.syncItemsWithCatalog();
         this.orderHistory = parseOrders(parseSafe<unknown>(orders, []));
         this.isInitialized = true;
@@ -186,17 +206,15 @@ class CartM {
       queryClient.setQueryData(CATALOG_QUERY_KEY, catalog);
       this.syncCatalogAndNotify(catalog);
 
-      if (catalog.source === "reserve") {
-        customToastTemplate({
-          title: "Не удалось проверить наличие товаров",
-          type: "warning",
-          description:
-            "Доступен только резервный каталог. Повторите оформление позже.",
-        });
-        return false;
-      }
+      if (catalog.source !== "reserve") return true;
 
-      return true;
+      customToastTemplate({
+        title: "Не удалось проверить наличие товаров",
+        type: "warning",
+        description:
+          "Доступен только резервный каталог. Повторите оформление позже.",
+      });
+      return false;
     } catch (error: unknown) {
       console.error("Ошибка проверки доступности товаров", error);
       customToastTemplate({
@@ -215,7 +233,9 @@ class CartM {
   private syncItemsWithCatalog = () => {
     if (this.#catalogProducts.size === 0) return;
 
-    this.items = this.items.map((item) => {
+    this.displayedItems = this.displayedItems.map((item) => {
+      if (this.isRemoving(item)) return item;
+
       const catalogProduct = this.#catalogProducts.get(
         getProductKey(item.product),
       );
@@ -241,12 +261,11 @@ class CartM {
   };
 
   getCartItem = (productId: string) => {
-    return this.items.find((i) => i.product.id === productId);
+    return this.items.find((item) => item.product.id === productId);
   };
 
   getItemState = (productId: string) => {
     const action = this.activeTransitions.get(productId);
-    const isBusy = action !== undefined || this.isCartBusy;
 
     return {
       isAddLoading: action === "add",
@@ -254,7 +273,7 @@ class CartM {
       isDecLoading: action === "dec",
       isRemoveLoading: action === "remove",
       isCountChanged: action === "inc" || action === "dec",
-      canChangeQuantity: this.isInitialized && !isBusy,
+      canChangeQuantity: this.canModify && action === undefined,
     };
   };
 
@@ -274,18 +293,18 @@ class CartM {
     return this.globalAction === "clear";
   }
 
-  get isRemovingAll() {
-    return (
-      this.items.length > 0 &&
-      this.items.every(
-        (i) => this.activeTransitions.get(i.product.id) === "remove",
-      )
-    );
+  private isRemoving({ product }: TCartItem) {
+    return this.activeTransitions.get(product.id) === "remove";
+  }
+
+  get items() {
+    return this.displayedItems.filter((item) => !this.isRemoving(item));
   }
 
   get isCartTransitioningToEmpty() {
     return (
-      this.isClearing || this.globalAction === "checkout" || this.isRemovingAll
+      this.globalAction !== null ||
+      (this.isEmpty && this.displayedItems.length > 0)
     );
   }
 
@@ -326,9 +345,8 @@ class CartM {
       return;
     }
 
-    this.updateItemWithTransition(product.id, "add", {
-      onStart: () => this.items.push({ product, quantity: 1 }),
-    });
+    this.startItemTransition(product.id, "add");
+    this.displayedItems.push({ product, quantity: 1 });
 
     customToastTemplate({
       title: "Товар добавлен в корзину",
@@ -351,12 +369,10 @@ class CartM {
       return;
     }
 
-    this.updateItemWithTransition(
-      productId,
-      "add",
-      { onStart: () => this.items.push(item) },
-      600,
-    );
+    this.startItemTransition(productId, "add", {
+      duration: UNDO_TRANSITION_MS,
+    });
+    this.displayedItems.push(item);
   }
 
   removeFromCart = (productId: string) => {
@@ -367,10 +383,8 @@ class CartM {
 
     const undoGeneration = this.#undoGeneration;
 
-    this.updateItemWithTransition(productId, "remove", {
-      onEnd: () => {
-        this.items = this.items.filter((i) => i.product.id !== productId);
-
+    this.startItemTransition(productId, "remove", {
+      onComplete: () => {
         customToastTemplate({
           title: "Товар убран",
           type: "success",
@@ -394,16 +408,17 @@ class CartM {
     if (!item || !this.isProductAvailable(item.product)) return;
 
     const action = quantity > item.quantity ? "inc" : "dec";
-    this.updateItemWithTransition(productId, action, {
-      onStart: () => (item.quantity = quantity),
-    });
+    this.startItemTransition(productId, action);
+    item.quantity = quantity;
   };
 
   clearCart = () => {
     if (!this.canModify || this.isEmpty) return;
 
     this.runGlobalTransition("clear", () => {
-      this.items = [];
+      this.displayedItems = this.displayedItems.filter((item) =>
+        this.isRemoving(item),
+      );
       customToastTemplate({ title: "Корзина очищена", type: "success" });
     });
   };
@@ -416,7 +431,9 @@ class CartM {
     ).length;
     if (unavailableCount === 0) return;
 
-    this.items = this.items.filter(({ product }) => product.available);
+    this.displayedItems = this.displayedItems.filter(
+      (item) => item.product.available || this.isRemoving(item),
+    );
     customToastTemplate({
       title:
         unavailableCount === 1
@@ -506,36 +523,34 @@ class CartM {
     const orderItems = toJS(this.availableItems);
     const orderTotalPrice = this.totalPrice;
 
-    this.runGlobalTransition(
-      "checkout",
-      () => {
-        const orderId = crypto.randomUUID();
+    this.runGlobalTransition("checkout", () => {
+      const orderId = crypto.randomUUID();
 
-        this.orderHistory.unshift({
-          id: orderId,
-          date: new Date().toISOString(),
-          items: orderItems,
-          totalPrice: orderTotalPrice,
+      this.orderHistory.unshift({
+        id: orderId,
+        date: new Date().toISOString(),
+        items: orderItems,
+        totalPrice: orderTotalPrice,
+      });
+
+      this.displayedItems = this.displayedItems.filter(
+        (item) => !item.product.available || this.isRemoving(item),
+      );
+
+      this.recentOrderId = orderId;
+      if (this.#recentOrderTimer) clearTimeout(this.#recentOrderTimer);
+      this.#recentOrderTimer = setTimeout(() => {
+        runInAction(() => {
+          this.recentOrderId = null;
+          this.#recentOrderTimer = null;
         });
+      }, 600);
 
-        this.items = this.items.filter(({ product }) => !product.available);
-
-        this.recentOrderId = orderId;
-        if (this.#recentOrderTimer) clearTimeout(this.#recentOrderTimer);
-        this.#recentOrderTimer = setTimeout(() => {
-          runInAction(() => {
-            this.recentOrderId = null;
-            this.#recentOrderTimer = null;
-          });
-        }, 600);
-
-        customToastTemplate({
-          title: "Заказ успешно оформлен",
-          type: "success",
-        });
-      },
-      400,
-    );
+      customToastTemplate({
+        title: "Заказ успешно оформлен",
+        type: "success",
+      });
+    });
   };
 }
 

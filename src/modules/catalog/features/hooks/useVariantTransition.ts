@@ -10,7 +10,7 @@ export const useVariantTransition = () => {
     if (idx === selectedIdx) return;
 
     startTransition(async () => {
-      await Promise.all([delay(400), Promise.resolve()]);
+      await delay(400);
 
       setSelectedIdx(idx);
     });

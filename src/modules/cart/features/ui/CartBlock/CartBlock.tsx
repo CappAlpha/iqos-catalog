@@ -39,7 +39,7 @@ export const CartBlock = observer(() => {
 
   return (
     <>
-      {isEmpty ? (
+      {isEmpty && !isCartTransitioningToEmpty ? (
         <div className={s.emptyState}>
           <h2>Ваша корзина пуста</h2>
           <p>Добавьте товары из каталога, чтобы оформить заказ.</p>

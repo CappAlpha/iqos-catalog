@@ -4,6 +4,7 @@ import type {
   TCatalogResult,
   TProduct,
 } from "@/modules/catalog/features/model/types";
+import type { customToastTemplate } from "@/shared/lib/customToastTemplate";
 
 import {
   CART_STORAGE_KEY,
@@ -16,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   set: vi.fn<(key: string, value: string) => Promise<void>>(),
   fetchCatalog: vi.fn<() => Promise<TCatalogResult>>(),
   setQueryData: vi.fn(),
-  toast: vi.fn(),
+  toast: vi.fn<typeof customToastTemplate>(),
 }));
 
 vi.mock("../../features/lib/getStorage", () => ({ storage: mocks }));
@@ -187,5 +188,58 @@ describe("cart storage and catalog availability", () => {
     expect(cart.orderHistory).toHaveLength(2);
     expect(cart.orderHistory[0]?.totalPrice).toBe(300);
     expect(cart.orderHistory[0]?.items[0]?.product.price).toBe(150);
+  });
+
+  it("excludes a removed item from checkout during its exit animation", async () => {
+    const remaining = { ...product, id: "product-2", name: "Другой товар" };
+    const remainingItem = { product: remaining, quantity: 1 };
+    mocks.get.mockImplementation((key) =>
+      key === CART_STORAGE_KEY
+        ? Promise.resolve({ value: JSON.stringify([...items, remainingItem]) })
+        : readStoredData(key),
+    );
+    mocks.fetchCatalog.mockResolvedValue({
+      ...primaryCatalog,
+      products: [product, remaining],
+    });
+    const cart = await loadCart();
+
+    cart.removeFromCart(product.id);
+    expect(cart.items).toEqual([remainingItem]);
+    expect(cart.displayedItems).toEqual([...items, remainingItem]);
+
+    cart.checkout();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(cart.globalAction).toBe("checkout");
+    expect(cart.getItemState(product.id).isRemoveLoading).toBe(true);
+
+    await vi.runAllTimersAsync();
+    expect(cart.orderHistory).toHaveLength(2);
+    expect(cart.orderHistory[0]).toMatchObject({
+      items: [remainingItem],
+      totalPrice: remaining.price,
+    });
+  });
+
+  it("keeps the last card visible for 400 ms and restores its quantity on undo", async () => {
+    const cart = await loadCart();
+
+    cart.removeFromCart(product.id);
+    expect(cart.isEmpty).toBe(true);
+    expect(cart.isCartTransitioningToEmpty).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(399);
+    expect(cart.displayedItems).toEqual(items);
+    expect(mocks.toast).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(cart.displayedItems).toEqual([]);
+    expect(cart.isCartTransitioningToEmpty).toBe(false);
+
+    const toast = mocks.toast.mock.lastCall?.[0];
+    expect(toast?.buttonLabel).toBe("Вернуть");
+    toast?.action?.();
+    expect(cart.items).toEqual(items);
+    expect(cart.displayedItems).toEqual(items);
   });
 });
