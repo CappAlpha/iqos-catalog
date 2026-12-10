@@ -73,7 +73,7 @@ export class UsbM {
     this.batteryLevel = normalizedBatteryLevel;
   };
 
-  private readonly reset = (error: string | null = null) => {
+  private readonly resetConnection = (error: string | null = null) => {
     this.#strategy = null;
     this.device = null;
     this.status = "disconnected";
@@ -82,18 +82,24 @@ export class UsbM {
     this.batteryLevel = null;
   };
 
-  readonly #isStale = (connectionId: number): boolean =>
+  readonly #isStaleConnection = (connectionId: number): boolean =>
     connectionId !== this.#currentConnectionId;
 
-  private readonly isCancelled = (err: unknown): boolean => {
-    const message = getErrorMessage(err, "");
+  private readonly isConnectionCancelled = (error: unknown): boolean => {
+    const message = getErrorMessage(error, "");
 
     return (
       message === DEVICE_NOT_SELECTED_ERROR ||
-      (err instanceof DOMException &&
-        (err.name === "NotFoundError" || err.name === "AbortError"))
+      (error instanceof DOMException &&
+        (error.name === "NotFoundError" || error.name === "AbortError"))
     );
   };
+
+  #cleanupStrategy(strategy: IUsbStrategy | null, errorMessage: string) {
+    return strategy?.disconnect().catch((error) => {
+      this.#logsM.error(errorMessage, error);
+    });
+  }
 
   connect = async () => {
     if (this.status !== "disconnected") {
@@ -108,8 +114,8 @@ export class UsbM {
       return;
     }
 
-    this.#currentConnectionId++;
-    const connectionId = this.#currentConnectionId;
+    const connectionId = ++this.#currentConnectionId;
+    const logPrefix = `[USB_M] [ID:${connectionId}]`;
 
     runInAction(() => {
       this.status = "connecting";
@@ -123,9 +129,9 @@ export class UsbM {
     try {
       strategy = await this.#getStrategy();
 
-      if (this.#isStale(connectionId)) {
+      if (this.#isStaleConnection(connectionId)) {
         this.#logsM.warn(
-          `[USB_M] [ID:${connectionId}] Подключение устарело (актуальный ID: ${this.#currentConnectionId}). Освобождение ресурсов.`,
+          `${logPrefix} Подключение устарело (актуальный ID: ${this.#currentConnectionId}). Освобождение ресурсов.`,
         );
         await strategy.disconnect();
         return;
@@ -133,56 +139,52 @@ export class UsbM {
 
       this.#strategy = strategy;
 
-      const result = await actionPromiseWithTimeout(
-        strategy.connect(USB_CONFIG, () => this.handleDisconnect(connectionId)),
+      const connection = await actionPromiseWithTimeout(
+        strategy.connect(USB_CONFIG, () =>
+          this.handleDeviceDisconnect(connectionId),
+        ),
         USB_CONNECT_TIMEOUT_MS,
         CONNECT_TIMEOUT_MESSAGE,
       );
 
-      if (this.#isStale(connectionId)) {
-        await strategy.disconnect().catch((error) => {
-          this.#logsM.error(
-            `[USB_M] [ID:${connectionId}] Ошибка при освобождении ресурсов`,
-            error,
-          );
-        });
+      if (this.#isStaleConnection(connectionId)) {
+        await this.#cleanupStrategy(
+          strategy,
+          `${logPrefix} Ошибка при освобождении ресурсов`,
+        );
         return;
       }
 
       this.#logsM.success(
-        `[USB_M] [ID:${connectionId}] Устройство подключено: ${result.device.productName ?? "без имени"}.`,
+        `${logPrefix} Устройство подключено: ${connection.device.productName ?? "без имени"}.`,
       );
-      runInAction(() => this.setConnected(result));
-    } catch (err) {
-      if (this.#isStale(connectionId)) return;
+      runInAction(() => this.setConnected(connection));
+    } catch (error) {
+      if (this.#isStaleConnection(connectionId)) return;
 
-      this.#logsM.error(`[USB_M] [ID:${connectionId}] Сбой подключения`, err);
+      this.#logsM.error(`${logPrefix} Сбой подключения`, error);
+      await this.#cleanupStrategy(
+        strategy,
+        `${logPrefix} Ошибка при принудительном отключении`,
+      );
 
-      await strategy?.disconnect().catch((error) => {
-        this.#logsM.error(
-          `[USB_M] [ID:${connectionId}] Ошибка при принудительном отключении`,
-          error,
-        );
+      if (this.#isStaleConnection(connectionId)) return;
+      runInAction(() => {
+        const message = this.isConnectionCancelled(error)
+          ? null
+          : getErrorMessage(error, CONNECT_ERROR_FALLBACK_MESSAGE);
+        this.resetConnection(message);
       });
-
-      if (this.#isStale(connectionId)) return;
-      runInAction(() =>
-        this.reset(
-          this.isCancelled(err)
-            ? null
-            : getErrorMessage(err, CONNECT_ERROR_FALLBACK_MESSAGE),
-        ),
-      );
     }
   };
 
-  private readonly handleDisconnect = (connectionId: number) => {
-    if (this.#isStale(connectionId) || !this.#strategy) return;
+  private readonly handleDeviceDisconnect = (connectionId: number) => {
+    if (this.#isStaleConnection(connectionId) || !this.#strategy) return;
     this.#currentConnectionId++;
 
     runInAction(() => {
       this.#logsM.warn(`[USB_M] ${CONNECTION_LOST_MESSAGE}`);
-      this.reset(CONNECTION_LOST_MESSAGE);
+      this.resetConnection(CONNECTION_LOST_MESSAGE);
     });
   };
 
@@ -211,40 +213,44 @@ export class UsbM {
         USB_DISCONNECT_TIMEOUT_MS,
         DISCONNECT_TIMEOUT_MESSAGE,
       );
-    } catch (err) {
+    } catch (error) {
       this.#logsM.error(
         "[USB_M] Физическое отключение не завершилось штатно",
-        err,
+        error,
       );
     } finally {
-      runInAction(() => this.reset(null));
+      runInAction(() => this.resetConnection());
     }
   };
 
   refreshBattery = async () => {
-    if (!this.isConnected || !this.batteryAvailable || this.isRefreshingBattery)
+    if (
+      !this.isConnected ||
+      !this.batteryAvailable ||
+      this.isRefreshingBattery
+    ) {
       return;
+    }
 
     const connectionId = this.#currentConnectionId;
     this.isRefreshingBattery = true;
     try {
-      const battery = normalizeBatteryLevel(
-        (await this.#strategy?.getBatteryLevel()) ?? null,
-      );
+      const batteryLevel = await this.#strategy?.getBatteryLevel();
+      const level = normalizeBatteryLevel(batteryLevel ?? null);
 
-      if (!this.isConnected || this.#isStale(connectionId)) return;
+      if (!this.isConnected || this.#isStaleConnection(connectionId)) return;
 
       runInAction(() => {
-        if (battery == null) this.batteryAvailable = false;
-        this.batteryLevel = battery ?? null;
+        if (level === null) this.batteryAvailable = false;
+        this.batteryLevel = level;
       });
-    } catch (err) {
-      if (!this.isConnected || this.#isStale(connectionId)) return;
+    } catch (error) {
+      if (!this.isConnected || this.#isStaleConnection(connectionId)) return;
 
-      this.#logsM.error("[USB_M] Ошибка чтения заряда батареи", err);
+      this.#logsM.error("[USB_M] Ошибка чтения заряда батареи", error);
 
       runInAction(() => {
-        this.error = getErrorMessage(err, BATTERY_REFRESH_ERROR_MESSAGE);
+        this.error = getErrorMessage(error, BATTERY_REFRESH_ERROR_MESSAGE);
       });
     } finally {
       runInAction(() => {
