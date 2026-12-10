@@ -14,14 +14,18 @@ import type {
 
 const LOG_PREFIX = "[WebBluetooth]";
 const GATT_CONNECT_TIMEOUT = 10_000;
+const GATT_DISCONNECT_EVENT = "gattserverdisconnected";
 
-/**
- * Реализация {@link BaseConnectionStrategy} поверх Web Bluetooth API (браузер).
- *
- * Физическое подключение/отключение и чтение характеристик делегируются navigator.bluetooth.
- * Системное событие разрыва приходит через `gattserverdisconnected` и транслируется
- * в `notifyDisconnected()` базового класса.
- */
+async function readGattCharacteristic(
+  gatt: BluetoothRemoteGATTServer,
+  serviceUuid: string,
+  characteristicUuid: string,
+): Promise<DataView> {
+  const service = await gatt.getPrimaryService(serviceUuid);
+  const characteristic = await service.getCharacteristic(characteristicUuid);
+  return await characteristic.readValue();
+}
+
 export class WebBluetooth
   extends BaseConnectionStrategy
   implements IBluetoothStrategy
@@ -36,33 +40,18 @@ export class WebBluetooth
     super(logsM);
   }
 
-  /**
-   * Подключает устройство через Web Bluetooth API.
-   *
-   * Последовательность операции: выбор устройства в browser chooser, GATT-
-   * подключение и чтение начальных metadata через `readConnectionData`.
-   * Отсутствие отдельных BLE-характеристик не отменяет подключение:
-   * такие ошибки преобразуются в `null` внутри `readInitialMetadata`.
-   *
-   * @param config конфигурация BLE-сервисов для будущих browser-фильтров;
-   * @param onDisconnect callback события `gattserverdisconnected`;
-   * @param signal необязательный сигнал отмены операции;
-   * @returns идентификатор, имя, metadata и начальный заряд устройства;
-   * @throws если chooser отменён, GATT-соединение не установлено или истёк timeout;
-   */
   connect = async (
-    config: IBluetoothDeviceConfig,
+    _config: IBluetoothDeviceConfig,
     onDisconnect: () => void,
     signal?: AbortSignal,
   ): Promise<IBluetoothConnectionResult> => {
     return this.withDisconnectCallback(onDisconnect, async () => {
-      const selectedDevice: BluetoothDevice =
-        await navigator.bluetooth.requestDevice({
-          // TODO: remove comment and acceptAllDevices on release, need all devices for test now
-          // filters: [{ services: config.services }],
-          acceptAllDevices: true,
-          optionalServices: [...REQUIRED_SERVICES],
-        });
+      const selectedDevice = await navigator.bluetooth.requestDevice({
+        // TODO: убрать для тестов показываем все устройства. Перед релизом вернуть фильтр по сервисам.
+        // filters: [{ services: config.services }],
+        acceptAllDevices: true,
+        optionalServices: [...REQUIRED_SERVICES],
+      });
 
       if (!this.isOperationActive()) {
         throw new DOMException("Подключение отменено.", "AbortError");
@@ -102,30 +91,21 @@ export class WebBluetooth
       signal?.throwIfAborted();
 
       selectedDevice.addEventListener(
-        "gattserverdisconnected",
+        GATT_DISCONNECT_EVENT,
         this.handleGattDisconnect,
       );
 
       return readConnectionData(
         selectedDevice.id,
         selectedDevice.name ?? null,
-        async (svc, chr) => {
-          const service = await gatt.getPrimaryService(svc);
-          const characteristic = await service.getCharacteristic(chr);
-          return await characteristic.readValue();
-        },
+        (serviceUuid, characteristicUuid) =>
+          readGattCharacteristic(gatt, serviceUuid, characteristicUuid),
         () => this.getBatteryLevel(),
         signal,
       );
     });
   };
 
-  /**
-   * Читает Battery Level characteristic через подключённый GATT-сервер.
-   *
-   * @returns заряд в процентах или `null`, если GATT недоступен, значение пустое
-   * либо browser API не смог прочитать characteristic;
-   */
   getBatteryLevel = async (): Promise<number | null> => {
     const gatt = this.device?.gatt;
     if (!gatt?.connected) {
@@ -136,9 +116,11 @@ export class WebBluetooth
     }
 
     try {
-      const service = await gatt.getPrimaryService(BATTERY.SERVICE);
-      const characteristic = await service.getCharacteristic(BATTERY.LEVEL);
-      const value = await characteristic.readValue();
+      const value = await readGattCharacteristic(
+        gatt,
+        BATTERY.SERVICE,
+        BATTERY.LEVEL,
+      );
       if (value.byteLength === 0) {
         logsM.warn(
           `${LOG_PREFIX} Заряд батареи не прочитан: пустой ответ устройства.`,
@@ -146,35 +128,29 @@ export class WebBluetooth
         return null;
       }
       return value.getUint8(0);
-    } catch (err) {
+    } catch (error) {
       logsM.warn(
-        `${LOG_PREFIX} Ошибка чтения заряда: ${getErrorMessage(err, "неизвестная")}`,
+        `${LOG_PREFIX} Ошибка чтения заряда: ${getErrorMessage(error, "неизвестная")}`,
       );
       return null;
     }
   };
 
-  /** Снимает listener GATT перед закрытием Web Bluetooth-соединения. */
   protected override readonly beforeDisconnect = () => {
-    if (!this.device) return;
-    this.device.removeEventListener(
-      "gattserverdisconnected",
+    this.device?.removeEventListener(
+      GATT_DISCONNECT_EVENT,
       this.handleGattDisconnect,
     );
   };
 
-  /** Закрывает GATT-соединение и очищает ссылку на browser device. */
   protected doDisconnect = () => {
-    if (this.device?.gatt?.connected) {
-      this.device.gatt.disconnect();
+    const gatt = this.device?.gatt;
+    if (gatt?.connected) {
+      gatt.disconnect();
     }
     this.device = null;
   };
 
-  /**
-   * Системное событие разрыва GATT (gattserverdisconnected). Транслируется в
-   * notifyDisconnected() базового класса, который вызовет onDisconnect-колбэк стора.
-   */
   private readonly handleGattDisconnect = () => {
     this.notifyDisconnected();
   };
