@@ -37,9 +37,9 @@ export class BluetoothM {
   deviceInfo: IBluetoothDeviceInfo = getEmptyDeviceInfo();
 
   readonly #getStrategy: () => Promise<IBluetoothStrategy>;
+  readonly #logsM: IAppLogger;
 
   #strategy: IBluetoothStrategy | null = null;
-  readonly #logsM: IAppLogger;
   #currentConnectionId = 0;
   #abortController: AbortController | null = null;
 
@@ -82,7 +82,7 @@ export class BluetoothM {
     this.deviceInfo = deviceInfo;
   };
 
-  private readonly reset = (error: string | null = null) => {
+  private readonly resetConnection = (error: string | null = null) => {
     this.#strategy = null;
     this.device = null;
     this.status = "disconnected";
@@ -91,30 +91,31 @@ export class BluetoothM {
     this.deviceInfo = getEmptyDeviceInfo();
   };
 
-  private readonly abortActiveConnection = () => {
-    this.#abortController?.abort();
+  private readonly abortConnection = (controller = this.#abortController) => {
+    if (!controller || this.#abortController !== controller) return;
+
+    controller.abort();
     this.#abortController = null;
   };
 
-  private readonly releaseAbortController = (controller: AbortController) => {
-    if (this.#abortController === controller) {
-      controller.abort();
-      this.#abortController = null;
-    }
-  };
-
-  private readonly isStale = (connectionId: number): boolean =>
+  private readonly isStaleConnection = (connectionId: number): boolean =>
     connectionId !== this.#currentConnectionId;
 
-  private readonly isCancelled = (err: unknown): boolean => {
-    const message = getErrorMessage(err, "");
+  private readonly isConnectionCancelled = (error: unknown): boolean => {
+    const message = getErrorMessage(error, "");
 
     return (
       DEVICE_NOT_SELECTED_ERRORS.includes(message) ||
-      (err instanceof DOMException &&
-        (err.name === "NotFoundError" || err.name === "AbortError"))
+      (error instanceof DOMException &&
+        (error.name === "NotFoundError" || error.name === "AbortError"))
     );
   };
+
+  #cleanupStrategy(strategy: IBluetoothStrategy | null, errorMessage: string) {
+    return strategy?.disconnect().catch((error) => {
+      this.#logsM.error(errorMessage, error);
+    });
+  }
 
   connect = async () => {
     if (this.status !== "disconnected") {
@@ -129,8 +130,8 @@ export class BluetoothM {
       return;
     }
 
-    this.#currentConnectionId++;
-    const connectionId = this.#currentConnectionId;
+    const connectionId = ++this.#currentConnectionId;
+    const logPrefix = `[BLE_M] [ID:${connectionId}]`;
 
     const controller = new AbortController();
     this.#abortController = controller;
@@ -148,77 +149,73 @@ export class BluetoothM {
     try {
       strategy = await this.#getStrategy();
 
-      if (this.isStale(connectionId)) {
-        this.releaseAbortController(controller);
+      if (this.isStaleConnection(connectionId)) {
+        this.abortConnection(controller);
         await strategy.disconnect();
         return;
       }
 
       this.#strategy = strategy;
 
-      const result = await actionPromiseWithTimeout(
+      const connection = await actionPromiseWithTimeout(
         strategy.connect(
           DEVICE_CONFIG,
-          () => this.handleDisconnect(connectionId),
+          () => this.handleDeviceDisconnect(connectionId),
           signal,
         ),
         BLE_CONNECT_TIMEOUT_MS,
         CONNECT_TIMEOUT_MESSAGE,
       );
 
-      if (this.isStale(connectionId)) {
+      if (this.isStaleConnection(connectionId)) {
         this.#logsM.warn(
-          `[BLE_M] [ID:${connectionId}] Подключение устарело (актуальный ID: ${this.#currentConnectionId}). Освобождение ресурсов.`,
+          `${logPrefix} Подключение устарело (актуальный ID: ${this.#currentConnectionId}). Освобождение ресурсов.`,
         );
-        this.releaseAbortController(controller);
-        await strategy.disconnect().catch((err) => {
-          this.#logsM.error(
-            `[BLE_M] [ID:${connectionId}] Ошибка при освобождении ресурсов`,
-            err,
-          );
-        });
+        this.abortConnection(controller);
+        await this.#cleanupStrategy(
+          strategy,
+          `${logPrefix} Ошибка при освобождении ресурсов`,
+        );
         return;
       }
 
       this.#logsM.success(
-        `[BLE_M] [ID:${connectionId}] BLE-устройство подключено: "${result.device.name ?? "без имени"}", FW=${result.deviceInfo.firmwareRevision ?? "N/A"}, HW=${result.deviceInfo.hardwareRevision ?? "N/A"}, заряд=${result.batteryLevel !== null ? `${result.batteryLevel}%` : "не прочитан"}.`,
+        `${logPrefix} BLE-устройство подключено: "${connection.device.name ?? "без имени"}", ` +
+          `FW=${connection.deviceInfo.firmwareRevision ?? "N/A"}, ` +
+          `HW=${connection.deviceInfo.hardwareRevision ?? "N/A"}, ` +
+          `заряд=${connection.batteryLevel !== null ? `${connection.batteryLevel}%` : "не прочитан"}.`,
       );
 
-      runInAction(() => this.setConnected(result));
-    } catch (err) {
-      this.releaseAbortController(controller);
+      runInAction(() => this.setConnected(connection));
+    } catch (error) {
+      this.abortConnection(controller);
+      if (this.isStaleConnection(connectionId)) return;
 
-      if (this.isStale(connectionId)) return;
+      this.#logsM.error(`${logPrefix} Сбой подключения`, error);
+      await this.#cleanupStrategy(
+        strategy,
+        `${logPrefix} Ошибка при принудительном отключении`,
+      );
 
-      this.#logsM.error(`[BLE_M] [ID:${connectionId}] Сбой подключения`, err);
-
-      await strategy?.disconnect().catch((cleanErr) => {
-        this.#logsM.error(
-          `[BLE_M] [ID:${connectionId}] Ошибка при принудительном отключении`,
-          cleanErr,
-        );
+      if (this.isStaleConnection(connectionId)) return;
+      runInAction(() => {
+        const message = this.isConnectionCancelled(error)
+          ? null
+          : getErrorMessage(error, CONNECT_ERROR_FALLBACK_MESSAGE);
+        this.resetConnection(message);
       });
-
-      if (this.isStale(connectionId)) return;
-      runInAction(() =>
-        this.reset(
-          this.isCancelled(err)
-            ? null
-            : getErrorMessage(err, CONNECT_ERROR_FALLBACK_MESSAGE),
-        ),
-      );
     }
   };
 
-  private readonly handleDisconnect = (connectionId: number) => {
-    if (this.isStale(connectionId) || !this.#strategy) return;
-    this.#currentConnectionId++;
+  private readonly handleDeviceDisconnect = (connectionId: number) => {
+    if (this.isStaleConnection(connectionId) || !this.#strategy) return;
 
-    this.abortActiveConnection();
+    this.#currentConnectionId++;
+    this.abortConnection();
 
     runInAction(() => {
       this.#logsM.warn(`[BLE_M] ${CONNECTION_LOST_MESSAGE}`);
-      this.reset(CONNECTION_LOST_MESSAGE);
+      this.resetConnection(CONNECTION_LOST_MESSAGE);
     });
   };
 
@@ -236,9 +233,7 @@ export class BluetoothM {
 
     this.#currentConnectionId++;
 
-    if (this.#abortController) {
-      this.abortActiveConnection();
-    }
+    this.abortConnection();
 
     runInAction(() => {
       this.status = "disconnecting";
@@ -246,21 +241,22 @@ export class BluetoothM {
     });
 
     try {
-      if (this.#strategy) {
-        await actionPromiseWithTimeout(
-          this.#strategy.disconnect(),
-          BLE_DISCONNECT_TIMEOUT_MS,
-          DISCONNECT_TIMEOUT_MESSAGE,
-        );
-      } else {
+      if (!this.#strategy) {
         this.#logsM.warn(
           "[BLE_M] Стратегия отсутствует, физический disconnect пропущен.",
         );
+        return;
       }
-    } catch (err) {
-      this.#logsM.error("[BLE_M] Отключение завершилось с ошибкой", err);
+
+      await actionPromiseWithTimeout(
+        this.#strategy.disconnect(),
+        BLE_DISCONNECT_TIMEOUT_MS,
+        DISCONNECT_TIMEOUT_MESSAGE,
+      );
+    } catch (error) {
+      this.#logsM.error("[BLE_M] Отключение завершилось с ошибкой", error);
     } finally {
-      runInAction(() => this.reset(null));
+      runInAction(() => this.resetConnection());
     }
   };
 
@@ -283,11 +279,10 @@ export class BluetoothM {
     this.isRefreshingBattery = true;
 
     try {
-      const level = normalizeBatteryLevel(
-        (await this.#strategy?.getBatteryLevel()) ?? null,
-      );
+      const batteryLevel = await this.#strategy?.getBatteryLevel();
+      const level = normalizeBatteryLevel(batteryLevel ?? null);
 
-      if (!this.isConnected || this.isStale(connectionId)) {
+      if (!this.isConnected || this.isStaleConnection(connectionId)) {
         this.#logsM.warn(
           "[BLE_M] Чтение батареи отменено: за время ожидания устройство отключилось.",
         );
@@ -297,14 +292,14 @@ export class BluetoothM {
       runInAction(() => {
         this.batteryLevel = level;
       });
-    } catch (err) {
-      if (!this.isConnected || this.isStale(connectionId)) return;
+    } catch (error) {
+      if (!this.isConnected || this.isStaleConnection(connectionId)) return;
 
-      const errMsg = getErrorMessage(err, BATTERY_REFRESH_ERROR_MESSAGE);
-      this.#logsM.error("[BLE_M] Ошибка чтения заряда батареи", err);
+      const message = getErrorMessage(error, BATTERY_REFRESH_ERROR_MESSAGE);
+      this.#logsM.error("[BLE_M] Ошибка чтения заряда батареи", error);
 
       runInAction(() => {
-        this.error = errMsg;
+        this.error = message;
       });
     } finally {
       runInAction(() => {
