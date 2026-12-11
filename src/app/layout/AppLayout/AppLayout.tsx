@@ -32,7 +32,7 @@ export const AppLayout = () => {
         update="none"
         onShare={suppressRootFade}
       >
-        <div className={s.route} inert={isNavigating}>
+        <div inert={isNavigating}>
           <Outlet />
         </div>
       </ViewTransition>
