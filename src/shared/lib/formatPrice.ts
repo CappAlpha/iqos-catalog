@@ -1,12 +1,12 @@
 import currency from "currency.js";
 
-const RUB = (value: number) =>
-  currency(value, {
+export const formatPrice = (price: number, quantity?: number) => {
+  const totalPrice = price * (quantity ?? 1);
+  const formattedPrice = currency(totalPrice, {
     symbol: "",
     separator: " ",
     precision: 0,
-  });
+  }).format();
 
-export const formatPrice = (price: number, quantity?: number) => {
-  return RUB(price * (quantity ?? 1)).format() + " ₽";
+  return `${formattedPrice} ₽`;
 };
