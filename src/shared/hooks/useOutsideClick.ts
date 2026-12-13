@@ -6,8 +6,7 @@ export const useOutsideClick = (
 ) => {
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Element;
-      if (target.closest(".toast-container")) return;
+      const target = e.target as Node | null;
 
       if (ref.current && !ref.current.contains(target)) {
         onClickOutside(e);

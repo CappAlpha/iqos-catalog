@@ -27,8 +27,8 @@ vi.mock("../../features/api/feedParser", () => ({
   parseXmlCatalog: mocks.parse,
 }));
 vi.mock("@/shared/lib/logger", () => ({ logsM: mocks.logger }));
-vi.mock("@/shared/lib/customToastTemplate", () => ({
-  customToastTemplate: vi.fn(),
+vi.mock("@/shared/lib/showToast", () => ({
+  showToast: vi.fn(),
 }));
 vi.mock("@/shared/lib/axiosFormatError", () => ({
   formatError: (error: unknown) => error,

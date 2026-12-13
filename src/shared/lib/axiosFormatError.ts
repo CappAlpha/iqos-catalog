@@ -1,6 +1,6 @@
 import axios from "axios";
 
-import { customToastTemplate } from "./customToastTemplate";
+import { showToast } from "./showToast";
 
 interface IFormatErrorOptions {
   prefix?: string;
@@ -13,7 +13,7 @@ export function formatError(
   options: IFormatErrorOptions | string = {},
 ): Error {
   const opts = typeof options === "string" ? { prefix: options } : options;
-  const { prefix, showToast = true } = opts;
+  const { prefix, showToast: shouldShowToast = true } = opts;
 
   const messagePrefix = prefix ? `${prefix}: ` : "";
   let errorMessage = "Неизвестная ошибка";
@@ -50,8 +50,8 @@ export function formatError(
 
   const fullMessage = `${messagePrefix}${errorMessage}`;
 
-  if (showToast) {
-    customToastTemplate({ title: fullMessage, type: "error" });
+  if (shouldShowToast) {
+    showToast({ title: fullMessage, type: "error" });
   }
 
   return error instanceof Error

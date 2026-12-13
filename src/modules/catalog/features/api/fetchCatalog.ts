@@ -2,8 +2,8 @@ import axios, { type AxiosRequestConfig } from "axios";
 
 import { FEED_URL } from "@/shared/config";
 import { formatError } from "@/shared/lib/axiosFormatError";
-import { customToastTemplate } from "@/shared/lib/customToastTemplate";
 import { logsM, type IAppLogger } from "@/shared/lib/logger";
+import { showToast } from "@/shared/lib/showToast";
 
 import { RESERVE_FEED_URL } from "../model/constants";
 import type { TCatalogResult, TFeedResult } from "../model/types";
@@ -101,7 +101,7 @@ const notifyFallback = (
   );
 
   if (globalThis.window !== undefined) {
-    customToastTemplate({
+    showToast({
       title: `Ошибка основного фида (${feedUrl}), берём резервный...`,
       type: "warning",
     });

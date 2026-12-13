@@ -4,7 +4,7 @@ import { Filesystem, Directory } from "@capacitor/filesystem";
 import { FileOpener } from "@capawesome-team/capacitor-file-opener";
 
 import { GITHUB_RELEASES_API } from "@/shared/config";
-import { customToastTemplate } from "@/shared/lib/customToastTemplate";
+import { showToast } from "@/shared/lib/showToast";
 
 const VERSION_REGEX = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+].*)?$/;
 const UPDATE_CHECK_TIMEOUT = 10_000;
@@ -72,7 +72,7 @@ const downloadAndOpenInstaller = async (
   try {
     isDownloadInProgress = true;
 
-    customToastTemplate({
+    showToast({
       title: "Скачивание обновления...",
       type: "info",
       description: "Пожалуйста, подождите. Установщик откроется автоматически.",
@@ -99,7 +99,7 @@ const downloadAndOpenInstaller = async (
     });
   } catch (error) {
     console.error("Ошибка при установке APK:", error);
-    customToastTemplate({
+    showToast({
       title: "Ошибка обновления",
       type: "error",
       description: "Не удалось скачать файл. Попробуйте позже.",
@@ -155,7 +155,7 @@ const runUpdateCheck = async (): Promise<void> => {
     const downloadUrl = apkAsset?.browser_download_url;
     if (!downloadUrl) return;
 
-    customToastTemplate({
+    showToast({
       title: `Доступна версия v${remoteVersion}`,
       type: "info",
       description: "Нажмите кнопку для установки обновления.",

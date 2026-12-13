@@ -18,8 +18,8 @@ vi.mock("@capawesome-team/capacitor-file-opener", () => ({ FileOpener: {} }));
 vi.mock("@/shared/config", () => ({
   GITHUB_RELEASES_API: "https://example.invalid/releases/latest",
 }));
-vi.mock("@/shared/lib/customToastTemplate", () => ({
-  customToastTemplate: mocks.toast,
+vi.mock("@/shared/lib/showToast", () => ({
+  showToast: mocks.toast,
 }));
 
 describe("APK update check", () => {

@@ -14,8 +14,8 @@ import type {
   TCatalogResult,
   TProduct,
 } from "@/modules/catalog/features/model/types";
-import { customToastTemplate } from "@/shared/lib/customToastTemplate";
 import { parseSafe } from "@/shared/lib/parseSafe";
+import { showToast } from "@/shared/lib/showToast";
 
 import { parseCartItems, parseOrders } from "../lib/cartValidation";
 import { storage } from "../lib/getStorage";
@@ -187,7 +187,7 @@ class CartM {
 
     if (unavailableItems.length === 0) return;
 
-    customToastTemplate({
+    showToast({
       title: "Товар недоступен",
       type: "warning",
       description: unavailableItems
@@ -208,7 +208,7 @@ class CartM {
 
       if (catalog.source !== "reserve") return true;
 
-      customToastTemplate({
+      showToast({
         title: "Не удалось проверить наличие товаров",
         type: "warning",
         description:
@@ -217,7 +217,7 @@ class CartM {
       return false;
     } catch (error: unknown) {
       console.error("Ошибка проверки доступности товаров", error);
-      customToastTemplate({
+      showToast({
         title: "Не удалось проверить наличие товаров",
         type: "error",
         description: "Оформление заказа временно недоступно",
@@ -348,7 +348,7 @@ class CartM {
     this.startItemTransition(product.id, "add");
     this.displayedItems.push({ product, quantity: 1 });
 
-    customToastTemplate({
+    showToast({
       title: "Товар добавлен в корзину",
       type: "success",
       description: product.name,
@@ -385,7 +385,7 @@ class CartM {
 
     this.startItemTransition(productId, "remove", {
       onComplete: () => {
-        customToastTemplate({
+        showToast({
           title: "Товар убран",
           type: "success",
           description: item.product.name,
@@ -419,7 +419,7 @@ class CartM {
       this.displayedItems = this.displayedItems.filter((item) =>
         this.isRemoving(item),
       );
-      customToastTemplate({ title: "Корзина очищена", type: "success" });
+      showToast({ title: "Корзина очищена", type: "success" });
     });
   };
 
@@ -434,7 +434,7 @@ class CartM {
     this.displayedItems = this.displayedItems.filter(
       (item) => item.product.available || this.isRemoving(item),
     );
-    customToastTemplate({
+    showToast({
       title:
         unavailableCount === 1
           ? "Недоступный товар удален"
@@ -474,7 +474,7 @@ class CartM {
     }
 
     if (!this.hasAvailableItems) {
-      customToastTemplate({
+      showToast({
         title: "Нет доступных товаров",
         type: "warning",
         description: "Добавьте доступный товар, чтобы оформить заказ",
@@ -494,7 +494,7 @@ class CartM {
 
     if (newlyUnavailable.length > 0 && newlyAvailable.length === 0) {
       const isSingle = newlyUnavailable.length === 1;
-      customToastTemplate({
+      showToast({
         title: isSingle ? "Товар стал недоступен" : "Товары стали недоступны",
         type: "warning",
         description: `${formatNames(newlyUnavailable)}. Проверьте заказ перед оформлением`,
@@ -503,13 +503,13 @@ class CartM {
       });
     } else if (newlyAvailable.length > 0 && newlyUnavailable.length === 0) {
       const isSingle = newlyAvailable.length === 1;
-      customToastTemplate({
+      showToast({
         title: isSingle ? "Товар стал доступен" : "Товары стали доступны",
         type: "warning",
         description: `${formatNames(newlyAvailable)}. Проверьте заказ перед оформлением`,
       });
     } else {
-      customToastTemplate({
+      showToast({
         title: "Статус товаров изменился",
         type: "warning",
         description: `Недоступны: ${formatNames(newlyUnavailable)}. Доступны: ${formatNames(newlyAvailable)}. Проверьте заказ перед оформлением`,
@@ -546,7 +546,7 @@ class CartM {
         });
       }, 600);
 
-      customToastTemplate({
+      showToast({
         title: "Заказ успешно оформлен",
         type: "success",
       });

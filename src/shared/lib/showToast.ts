@@ -1,4 +1,4 @@
-import { toast, type ToastT } from "sonner";
+import { type ExternalToast, toast, type ToastT } from "sonner";
 
 interface IToastOptions {
   title: string;
@@ -10,7 +10,7 @@ interface IToastOptions {
   position?: ToastT["position"];
 }
 
-export const customToastTemplate = ({
+export const showToast = ({
   title,
   type = "default",
   description,
@@ -19,7 +19,7 @@ export const customToastTemplate = ({
   duration = 5000,
   position,
 }: IToastOptions) => {
-  const options: NonNullable<Parameters<typeof toast>[1]> = {
+  const options: ExternalToast = {
     duration,
   };
 

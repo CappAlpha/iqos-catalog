@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 
 import { useViewport } from "@/shared/hooks/useViewport";
-import { customToastTemplate } from "@/shared/lib/customToastTemplate";
+import { showToast } from "@/shared/lib/showToast";
 
 import s from "../Header.module.scss";
 
@@ -44,7 +44,7 @@ export const UnavailableNavItem = ({
   const handleClick = () => {
     if (!isMobileM) return;
 
-    customToastTemplate({
+    showToast({
       title: "Страница недоступна",
       description: reason,
       type: "info",

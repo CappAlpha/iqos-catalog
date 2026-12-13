@@ -4,7 +4,7 @@ import type {
   TCatalogResult,
   TProduct,
 } from "@/modules/catalog/features/model/types";
-import type { customToastTemplate } from "@/shared/lib/customToastTemplate";
+import type { showToast } from "@/shared/lib/showToast";
 
 import {
   CART_STORAGE_KEY,
@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   set: vi.fn<(key: string, value: string) => Promise<void>>(),
   fetchCatalog: vi.fn<() => Promise<TCatalogResult>>(),
   setQueryData: vi.fn(),
-  toast: vi.fn<typeof customToastTemplate>(),
+  toast: vi.fn<typeof showToast>(),
 }));
 
 vi.mock("../../features/lib/getStorage", () => ({ storage: mocks }));
@@ -30,8 +30,8 @@ vi.mock("@/modules/catalog/features/model/constants", () => ({
 vi.mock("mobx-tanstack-query/preset", () => ({
   queryClient: { setQueryData: mocks.setQueryData },
 }));
-vi.mock("@/shared/lib/customToastTemplate", () => ({
-  customToastTemplate: mocks.toast,
+vi.mock("@/shared/lib/showToast", () => ({
+  showToast: mocks.toast,
 }));
 
 const product: TProduct = {

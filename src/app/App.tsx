@@ -30,7 +30,9 @@ function App() {
       <Suspense fallback={<PageLoader />}>
         <AppRoutes />
       </Suspense>
-      <Toaster position="top-center" richColors className="toast-root" />
+      <div className="toast-layer">
+        <Toaster position="top-center" richColors className="toast-root" />
+      </div>
     </>
   );
 }
