@@ -31,22 +31,22 @@ export const ProductModal = ({
   onClose,
 }: IModalProps) => {
   const selectedProduct = productGroup.variants[selectedIdx];
-  const { name, description, pictureUrl, categoryTitle, price } =
+  const { name, description, pictureUrl, categoryTitle, price, variantLabel } =
     selectedProduct;
 
-  const wrapRef = useRef<HTMLDivElement>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
   const isImageFallback = !pictureUrl || failedImageUrl === pictureUrl;
 
   useScrollBlock(true);
-  useOutsideClick(onClose, wrapRef);
+  useOutsideClick(onClose, modalRef);
 
   const { isMobileM } = useViewport();
   useOnButtonDown("Escape", onClose, isMobileM);
 
   return (
     <div className={s.root}>
-      <div className={s.modal} ref={wrapRef}>
+      <div className={s.modal} ref={modalRef}>
         <Button
           className={s.closeBtn}
           onClick={() => onClose()}
@@ -63,7 +63,7 @@ export const ProductModal = ({
               src={pictureUrl}
               alt={name}
               type={productGroup.type}
-              variantLabel={selectedProduct.variantLabel}
+              variantLabel={variantLabel}
               className={s.img}
               placeholderClassName={s.placeholder}
               loading="eager"

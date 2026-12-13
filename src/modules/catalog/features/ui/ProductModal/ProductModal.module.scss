@@ -53,7 +53,8 @@
   }
 }
 
-.priceLabel {
+.priceLabel,
+.priceUnit {
   font-size: 14px;
   color: var(--gray);
 }
@@ -68,11 +69,6 @@
   width: 80px;
   height: 24px;
   border-radius: 4px;
-}
-
-.priceUnit {
-  font-size: 14px;
-  color: var(--gray);
 }
 
 .closeBtn {
@@ -116,20 +112,15 @@
   svg,
   .imgSkeleton {
     width: 100%;
-    height: 100%;
+    height: var(--product-modal-mobile-image-height, 100%);
     border-radius: 12px;
     object-fit: contain;
   }
 
   @include breakpoint(mobile-m) {
-    height: min(320px, calc(35 * var(--vh)));
+    --product-modal-mobile-image-height: min(320px, 35 * var(--vh));
+    height: var(--product-modal-mobile-image-height);
     min-height: auto;
-
-    img,
-    svg,
-    .imgSkeleton {
-      height: min(320px, calc(35 * var(--vh)));
-    }
   }
 }
 
