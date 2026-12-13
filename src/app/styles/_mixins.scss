@@ -206,13 +206,21 @@ $breakpoints: (
   overflow-wrap: anywhere;
 }
 
-@mixin closeIconBtn {
+@mixin closeIconBtn($icon-size: 24px, $hit-slop: 16px) {
   @include expandableArea;
-  --clickable-area-expandable-ratio: 16px;
+  --clickable-area-expandable-ratio: #{$hit-slop};
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
+
+  &::after {
+    content: "";
+    width: $icon-size;
+    height: $icon-size;
+    flex-shrink: 0;
+    background-color: currentColor;
+    mask: url("@/assets/icons/close.svg") center / contain no-repeat;
+  }
 }
 
 @mixin overlay {

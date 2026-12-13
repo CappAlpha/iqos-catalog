@@ -13,10 +13,16 @@ interface IProps {
   selectedProduct: TProduct;
   isPending?: boolean;
   className?: string;
+  addLabel?: string;
 }
 
 export const AddCartButton = observer(
-  ({ selectedProduct, isPending = false, className }: IProps) => {
+  ({
+    selectedProduct,
+    isPending = false,
+    className,
+    addLabel = "Добавить",
+  }: IProps) => {
     const {
       setQuantity,
       addToCart,
@@ -71,7 +77,7 @@ export const AddCartButton = observer(
             onClick={() => addToCart(selectedProduct)}
             disabled={!canModify || isPending}
           >
-            Добавить
+            {addLabel}
           </Button>
         )}
       </div>

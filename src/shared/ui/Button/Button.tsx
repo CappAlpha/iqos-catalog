@@ -6,6 +6,7 @@ import { TransitionNavLink } from "../TransitionNavLink";
 import s from "./Button.module.scss";
 
 interface IButtonProps {
+  "aria-label"?: string;
   color?: "transparent" | "outline" | "error";
   noPadding?: boolean;
   onClick?:
@@ -24,6 +25,7 @@ interface IButtonProps {
 }
 
 export const Button = ({
+  "aria-label": ariaLabel,
   color,
   noPadding = false,
   onClick,
@@ -48,6 +50,7 @@ export const Button = ({
   if (href) {
     return (
       <a
+        aria-label={ariaLabel}
         className={styles}
         href={href}
         target={targetBlank ? "_blank" : undefined}
@@ -60,7 +63,7 @@ export const Button = ({
 
   if (to) {
     return (
-      <TransitionNavLink className={styles} to={to}>
+      <TransitionNavLink aria-label={ariaLabel} className={styles} to={to}>
         {children}
       </TransitionNavLink>
     );
@@ -68,6 +71,7 @@ export const Button = ({
 
   return (
     <button
+      aria-label={ariaLabel}
       className={styles}
       onClick={onClick}
       onMouseDown={onMouseDown}

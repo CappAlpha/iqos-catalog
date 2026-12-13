@@ -74,12 +74,11 @@ export const FiltersMobile = observer(({ className, onApply }: IProps) => {
             <div className={s.header}>
               <h3 className={s.title}>Фильтры</h3>
               <Button
+                aria-label="Закрыть фильтры"
                 className={s.closeIconBtn}
                 onClick={handleCancel}
                 color="transparent"
-              >
-                &#10006;
-              </Button>
+              />
             </div>
 
             <div className={s.body}>

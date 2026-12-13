@@ -177,7 +177,7 @@ export const ProductImage = ({
             setIsLoaded(true);
           }
         }}
-        className={clsx(className, s.image, !isLoaded && s.hidden)}
+        className={clsx(className, s.image, isLoaded && s.imageLoaded)}
         src={src}
         alt={alt}
         loading={loading}

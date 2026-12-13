@@ -1,223 +1,361 @@
 .root {
   @include overlay;
+  --outer-gap: clamp(16px, calc(3 * var(--vw)), 40px);
+  --top-gap: max(var(--outer-gap), env(safe-area-inset-top, 0px));
+  --bottom-gap: max(var(--outer-gap), env(safe-area-inset-bottom, 0px));
+
   display: flex;
   align-items: center;
   justify-content: center;
+  padding-block: var(--top-gap) var(--bottom-gap);
+  padding-inline: max(var(--outer-gap), env(safe-area-inset-left, 0px))
+    max(var(--outer-gap), env(safe-area-inset-right, 0px));
   z-index: 9999;
   backdrop-filter: blur(5px);
-}
 
-.modal {
-  width: calc(60 * var(--vw));
-  max-width: 1400px;
-  max-height: calc(90 * var(--vh));
-  position: relative;
-  overflow-y: auto;
-  background: var(--white);
-  border-radius: 5px;
-  box-shadow: 0 10px 40px var(--opacity-colors-black-40);
-  animation: slideUp 0.3s ease-out;
-  @include scrollbar(3px, 3px);
+  @include breakpoint(mobile-s) {
+    --outer-gap: 0px;
+    --top-gap: max(12px, env(safe-area-inset-top, 0px));
+    --bottom-gap: 0px;
 
-  @include breakpoint(desktop-s) {
-    width: calc(85 * var(--vw));
+    align-items: flex-end;
+  }
+
+  @media (max-height: 560px) and (orientation: landscape) {
+    --outer-gap: 12px;
   }
 }
 
-.stickyFooter {
-  position: sticky;
-  bottom: -1px;
+.modal {
+  --content-inset: clamp(20px, calc(3.6 * var(--vw)), 36px);
+  --modal-line: color-mix(in srgb, var(--dark-gray) 14%, transparent);
+
+  position: relative;
   display: flex;
+  flex-direction: column;
+  width: min(100%, 980px);
+  max-height: calc(100 * var(--vh) - var(--top-gap) - var(--bottom-gap));
+  overflow: hidden;
+  border: 1px solid var(--modal-line);
+  border-radius: 22px;
+  background: var(--white);
+  box-shadow: 0 22px 65px var(--opacity-colors-black-40);
+  animation: slideUp 0.3s ease-out;
+
+  @include breakpoint(mobile-m) {
+    --content-inset: 20px;
+
+    max-width: 560px;
+  }
+
+  @include breakpoint(mobile-s) {
+    --content-inset: 16px;
+
+    max-width: none;
+    border-radius: 20px 20px 0 0;
+  }
+}
+
+.closeBtn {
+  @include closeIconBtn($icon-size: 14px, $hit-slop: 0px);
+  position: absolute;
+  z-index: 1;
+  inset: 14px 14px auto auto;
+  width: 44px;
+  height: 44px;
+  color: var(--dark-gray);
+
+  @include hoverDevice {
+    color: var(--gray);
+  }
+}
+
+.scrollArea {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  @include scrollbar(4px, 4px);
+}
+
+.content {
+  display: grid;
+  grid-template:
+    "image heading" auto
+    "image details" 1fr / minmax(0, 5fr) minmax(0, 6fr);
+  align-items: start;
+  gap: 18px clamp(24px, calc(4.7 * var(--vw)), 56px);
+  padding: var(--content-inset);
+
+  @include breakpoint(mobile-m) {
+    grid-template:
+      "heading"
+      "image"
+      "details" / minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  @media (540px <= width < 768px) and (max-height: 480px) {
+    grid-template:
+      "image heading" auto
+      "image details" 1fr / minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
+.heading,
+.imageBlock,
+.details {
+  min-width: 0;
+}
+
+.heading {
+  grid-area: heading;
+  display: grid;
+  gap: 6px;
+  padding-top: 20px;
+  padding-inline-end: 40px;
+
+  @include breakpoint(mobile-m) {
+    padding-top: 4px;
+    padding-inline-end: 46px;
+  }
+}
+
+.category,
+.variantLabel,
+.priceUnit,
+.imageDisclaimer {
+  color: var(--gray);
+}
+
+.title {
+  color: var(--dark-gray);
+  font-size: clamp(25px, calc(4.1 * var(--vw)), 41px);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+
+.stock {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--gray);
+  font-size: 13px;
+
+  &::before {
+    content: "";
+    flex: 0 0 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+}
+
+.inStock {
+  color: #256245;
+}
+
+.imageBlock {
+  grid-area: image;
+}
+
+.imageFrame {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  place-items: center;
+  isolation: isolate;
+  width: 100%;
+  height: clamp(272px, calc(42 * var(--vw)), 350px);
+  padding: clamp(12px, calc(2 * var(--vw)), 24px);
+  overflow: hidden;
+  border-radius: 14px;
+  background: radial-gradient(
+    ellipse at 38% 29%,
+    var(--white),
+    var(--light-bg-gray) 58%,
+    color-mix(in srgb, var(--dark-gray) 10%, var(--white))
+  );
+
+  @include breakpoint(mobile-m) {
+    height: clamp(148px, calc(30 * var(--vh)), 250px);
+  }
+
+  @media (max-height: 560px) and (orientation: landscape) {
+    height: clamp(112px, calc(48 * var(--vh)), 230px);
+  }
+}
+
+.img,
+.placeholder {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.imgSkeleton {
+  @include skeleton;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.imageDisclaimer {
+  margin-block-start: 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.details {
+  grid-area: details;
+  overflow-wrap: anywhere;
+}
+
+.animatedHeight {
+  $mobile-duration: 480ms;
+
+  overflow: hidden;
+  transition: height 320ms ease-in-out;
+
+  @supports (overflow: clip) {
+    overflow: clip;
+  }
+
+  @include breakpoint(mobile-m) {
+    transition-duration: $mobile-duration;
+  }
+
+  @media (max-height: 560px) and (orientation: landscape) and (pointer: coarse) {
+    transition-duration: $mobile-duration;
+  }
+
+  > div {
+    display: flow-root;
+  }
+}
+
+.variants {
+  display: grid;
+  gap: 6px;
+}
+
+.variantLabel {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.variantValue {
+  min-width: 0;
+  color: var(--dark-gray);
+}
+
+.textSkeleton {
+  @include skeleton;
+  border-radius: 4px;
+}
+
+.descriptionWrap {
+  color: var(--gray);
+  font-size: 15px;
+
+  .variants + .animatedHeight & {
+    padding-top: 18px;
+  }
+
+  h3 {
+    margin-bottom: 6px;
+    padding-top: 16px;
+    border-top: 1px solid var(--modal-line);
+    color: var(--dark-gray);
+    font-size: 16px;
+  }
+
+  p:not(:last-child) {
+    margin-bottom: 8px;
+  }
+}
+
+.footer {
+  display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: 20px;
-  backdrop-filter: blur(20px);
-  background: var(--white-blur);
-  z-index: 10;
+  gap: 12px;
+  min-height: 88px;
+  padding: 14px var(--content-inset);
+  border-top: 1px solid var(--modal-line);
 
-  @include breakpoint(mobile-m) {
-    padding: 10px;
+  @include breakpoint(mobile-s) {
+    min-height: 0;
+    padding-block: 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  @media (max-height: 560px) and (orientation: landscape) {
+    min-height: 0;
+    padding-block: 8px;
   }
 }
 
 .priceWrap {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin-left: calc(8 * var(--vw));
-
-  @include breakpoint(mobile-m) {
-    margin-left: 0;
-  }
-}
-
-.priceLabel,
-.priceUnit {
-  font-size: 14px;
-  color: var(--gray);
+  display: grid;
+  gap: 3px;
+  min-width: 0;
 }
 
 .priceValue {
-  font-size: 20px;
-  color: var(--black);
-}
-
-.priceSkeleton {
-  @include skeleton;
-  width: 80px;
-  height: 24px;
-  border-radius: 4px;
-}
-
-.closeBtn {
-  position: sticky;
-  justify-content: flex-end;
-  top: 12px;
-  padding-right: 12px;
-  width: 100%;
-  height: 24px;
-  font-size: 24px;
-  z-index: 10;
-}
-
-.content {
-  display: flex;
-
-  flex-direction: row;
-  padding: 40px 20px;
-  gap: 20px;
-
-  @include breakpoint(desktop-s) {
-    padding: 20px;
-  }
-
-  @include breakpoint(mobile-m) {
-    flex-direction: column;
-  }
-}
-
-.imageBlock {
-  position: relative;
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  justify-content: center;
-  height: clamp(280px, 32 * var(--vw), 420px);
-  min-height: 280px;
-  align-self: center;
-
-  img,
-  svg,
-  .imgSkeleton {
-    width: 100%;
-    height: var(--product-modal-mobile-image-height, 100%);
-    border-radius: 12px;
-    object-fit: contain;
-  }
-
-  @include breakpoint(mobile-m) {
-    --product-modal-mobile-image-height: min(320px, 35 * var(--vh));
-    height: var(--product-modal-mobile-image-height);
-    min-height: auto;
-  }
-}
-
-.placeholder {
-  display: block;
-  width: 100%;
-  flex: 1;
-  color: var(--gray);
-}
-
-.imageDisclaimer {
-  flex: 0 0 auto;
-  margin: 8px 0 0;
-  text-align: center;
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--gray);
-}
-
-.infoBlock {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 20px;
-
-  @include breakpoint(desktop-s) {
-    gap: 12px;
-  }
-
-  @include breakpoint(mobile-m) {
-    width: 100%;
-  }
-}
-
-.category {
-  color: var(--gray);
-  font-size: 14px;
-}
-
-.title,
-.titleSkeleton {
-  font-size: 22px;
-  min-height: 55px;
-
-  @include breakpoint(mobile-m) {
-    font-size: 18px;
-  }
-}
-
-.descriptionWrap {
   color: var(--dark-gray);
-  line-height: 1.5;
+  font-size: clamp(24px, calc(3.4 * var(--vw)), 28px);
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
 
-  h4 {
-    margin-bottom: 8px;
-    font-size: 18px;
-    color: var(--black);
-  }
+.priceUnit {
+  font-size: 13px;
+}
 
-  div {
-    font-size: 16px;
+.cartAction {
+  width: clamp(138px, calc(26 * var(--vw)), 224px);
+}
 
-    p:not(:last-child) {
-      margin-bottom: 8px;
-    }
-  }
+.footer .cartControl {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 10px;
+}
 
-  @include breakpoint(desktop-s) {
-    h4 {
-      font-size: 16px;
-    }
+.footer button.cartControl {
+  padding-inline: 8px;
+  font-weight: 600;
 
-    div {
-      font-size: 14px;
+  &:enabled {
+    background: var(--accent-color);
+    color: var(--dark-gray);
+
+    @include hoverDevice {
+      background: color-mix(in srgb, var(--accent-color) 76%, var(--white));
     }
   }
 }
 
-.imgSkeleton,
-.titleSkeleton {
-  @include skeleton;
-}
+.footer div.cartControl {
+  --counter-button-size: 40px;
 
-.titleSkeleton {
-  border-radius: 4px;
-}
-
-.imgSkeleton {
-  @include absolute($z-index: 10);
-  inset: 0;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--modal-line);
+  background: var(--light-bg-gray);
 }
 
 @keyframes slideUp {
   from {
     opacity: 0;
-    transform: translateY(calc(5 * var(--vw)));
+    transform: translateY(16px);
   }
 
   to {

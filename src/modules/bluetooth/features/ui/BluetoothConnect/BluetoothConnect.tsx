@@ -87,12 +87,11 @@ export const BluetoothConnect = observer(() => {
             <p>Ошибка: {error}</p>
           </div>
           <Button
+            aria-label="Закрыть сообщение об ошибке"
             className={s.closeIconBtn}
             onClick={() => setDismissedError(error)}
             color="transparent"
-          >
-            &#10006;
-          </Button>
+          />
         </div>
       )}
       {!isSupported && (

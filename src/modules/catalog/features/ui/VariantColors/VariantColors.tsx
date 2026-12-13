@@ -32,7 +32,12 @@ export const VariantsColors = ({
     !forceShowAll && !isMobileM && variants.length > MAX_VISIBLE_COLORS;
 
   return (
-    <div className={s.root} onClick={(e) => e.stopPropagation()}>
+    <div
+      className={clsx(s.root, forceShowAll && s.fullPalette)}
+      onClick={(e) => e.stopPropagation()}
+      role="group"
+      aria-label="Цвет"
+    >
       {variants.map(({ id, variantLabel }, idx) => {
         const isHidden = hasMore && idx >= MAX_VISIBLE_COLORS;
 
@@ -45,10 +50,11 @@ export const VariantsColors = ({
               selectedIdx === idx && s.activeColor,
               isHidden && s.hiddenColor,
             )}
-            style={{ background: getColorHex(variantLabel) }}
+            style={{ backgroundColor: getColorHex(variantLabel) }}
             onClick={() => onSelect(idx)}
             disabled={isPending}
             aria-label={`Выбрать цвет: ${variantLabel}`}
+            aria-pressed={selectedIdx === idx}
           />
         );
       })}
