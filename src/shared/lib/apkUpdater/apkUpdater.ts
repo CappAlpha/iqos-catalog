@@ -15,12 +15,12 @@ interface IGitHubAsset {
 }
 
 interface IGitHubRelease {
-  tag_name?: string;
-  assets?: IGitHubAsset[];
+  tag_name: string;
+  assets: IGitHubAsset[];
 }
 
 let isDownloadInProgress = false;
-let updateCheck: Promise<void> | undefined;
+let updateCheckPromise: Promise<void> | undefined;
 
 const isGitHubAsset = (value: unknown): value is IGitHubAsset =>
   typeof value === "object" &&
@@ -63,7 +63,7 @@ const isNewerVersion = (
   return false;
 };
 
-const downloadAndInstall = async (
+const downloadAndOpenInstaller = async (
   downloadUrl: string,
   version: string,
 ): Promise<void> => {
@@ -81,22 +81,22 @@ const downloadAndInstall = async (
     });
 
     const fileName = `update-${version}.apk`;
-    const fileInfo = await Filesystem.getUri({
+    const { uri: cacheUri } = await Filesystem.getUri({
       directory: Directory.Cache,
       path: fileName,
     });
 
     const downloadResult = await FileTransfer.downloadFile({
       url: downloadUrl,
-      path: fileInfo.uri,
+      path: cacheUri,
     });
 
-    if (downloadResult?.path) {
-      await FileOpener.openFile({
-        path: downloadResult.path,
-        mimeType: "application/vnd.android.package-archive",
-      });
-    }
+    if (!downloadResult?.path) return;
+
+    await FileOpener.openFile({
+      path: downloadResult.path,
+      mimeType: "application/vnd.android.package-archive",
+    });
   } catch (error) {
     console.error("Ошибка при установке APK:", error);
     customToastTemplate({
@@ -111,7 +111,7 @@ const downloadAndInstall = async (
   }
 };
 
-const runUpdateCheck = async (): Promise<void> => {
+const clearCachedUpdates = async (): Promise<void> => {
   try {
     const cacheResult = await Filesystem.readdir({
       path: "",
@@ -128,8 +128,12 @@ const runUpdateCheck = async (): Promise<void> => {
       }
     }
   } catch {
-    // Nothing to catch
+    // The update check continues if cache cleanup fails.
   }
+};
+
+const runUpdateCheck = async (): Promise<void> => {
+  await clearCachedUpdates();
 
   try {
     const appInfo = await App.getInfo();
@@ -143,34 +147,31 @@ const runUpdateCheck = async (): Promise<void> => {
     if (!isGitHubRelease(release) || !release.tag_name) return;
 
     const remoteVersion = release.tag_name.replace(/^v/, "");
+    if (!isNewerVersion(remoteVersion, appInfo.version)) return;
 
-    if (isNewerVersion(remoteVersion, appInfo.version)) {
-      const apkAsset = release.assets?.find((asset) =>
-        asset.name.endsWith(".apk"),
-      );
+    const apkAsset = release.assets.find((asset) =>
+      asset.name.endsWith(".apk"),
+    );
+    const downloadUrl = apkAsset?.browser_download_url;
+    if (!downloadUrl) return;
 
-      if (apkAsset?.browser_download_url) {
-        const downloadUrl = apkAsset.browser_download_url;
-
-        customToastTemplate({
-          title: `Доступна версия v${remoteVersion}`,
-          type: "info",
-          description: "Нажмите кнопку для установки обновления.",
-          buttonLabel: "Обновить",
-          action: () => {
-            void downloadAndInstall(downloadUrl, remoteVersion);
-          },
-          duration: 60_000,
-          position: "bottom-right",
-        });
-      }
-    }
+    customToastTemplate({
+      title: `Доступна версия v${remoteVersion}`,
+      type: "info",
+      description: "Нажмите кнопку для установки обновления.",
+      buttonLabel: "Обновить",
+      action: () => {
+        void downloadAndOpenInstaller(downloadUrl, remoteVersion);
+      },
+      duration: 60_000,
+      position: "bottom-right",
+    });
   } catch (error) {
     console.error("Ошибка проверки обновлений:", error);
   }
 };
 
 export const checkApkUpdate = (): Promise<void> => {
-  updateCheck ??= runUpdateCheck();
-  return updateCheck;
+  updateCheckPromise ??= runUpdateCheck();
+  return updateCheckPromise;
 };
