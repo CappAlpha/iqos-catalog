@@ -1,2 +1,0 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["web-B1A2jIN8.js","dist-D_mtxfKr.js"])))=>i.map(i=>d[i]);
-import{i as e}from"./dist-D_mtxfKr.js";import{x as t}from"./index-BE3BRxIS.js";var n=e(`Preferences`,{web:()=>t(()=>import(`./web-B1A2jIN8.js`).then(e=>new e.PreferencesWeb),__vite__mapDeps([0,1]))});export{n as Preferences};
