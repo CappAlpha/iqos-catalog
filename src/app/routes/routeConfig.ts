@@ -1,20 +1,21 @@
 import type { RouteObject } from "react-router";
 
-import { ROUTES, SHOW_USB } from "@/shared/config";
+import { SHOW_USB_ROUTE } from "@/shared/config/platform";
+import { ROUTES } from "@/shared/config/routes";
 
 const routeLoaders = {
   [ROUTES.CATALOG]: () => import("@/modules/catalog/pages/catalogRoute"),
   [ROUTES.CART]: () => import("@/modules/cart/pages/ui/cart"),
   [ROUTES.BLUETOOTH]: () => import("@/modules/bluetooth/pages/ui/bluetooth"),
-  [ROUTES.USB]: SHOW_USB
+  [ROUTES.USB]: SHOW_USB_ROUTE
     ? () => import("@/modules/usb/pages/ui/usb")
     : undefined,
 } as const;
 
-export type TRoutePath = (typeof ROUTES)[keyof typeof ROUTES];
+type TRoutePath = (typeof ROUTES)[keyof typeof ROUTES];
 
 export const preloadRoute = (to: string): void => {
-  const cleanPath = to.split("?")[0].split("#")[0] as TRoutePath;
+  const cleanPath = to.split(/[?#]/, 1)[0] as TRoutePath;
   if (!Object.hasOwn(routeLoaders, cleanPath)) return;
 
   const loader = routeLoaders[cleanPath];

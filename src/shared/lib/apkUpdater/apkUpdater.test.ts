@@ -15,7 +15,7 @@ vi.mock("@capacitor/filesystem", () => ({
 }));
 vi.mock("@capacitor/file-transfer", () => ({ FileTransfer: {} }));
 vi.mock("@capawesome-team/capacitor-file-opener", () => ({ FileOpener: {} }));
-vi.mock("@/shared/config", () => ({
+vi.mock("@/shared/config/env", () => ({
   GITHUB_RELEASES_API: "https://example.invalid/releases/latest",
 }));
 vi.mock("@/shared/lib/showToast", () => ({

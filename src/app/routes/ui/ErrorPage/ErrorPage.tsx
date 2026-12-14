@@ -1,4 +1,4 @@
-import { ROUTES } from "@/shared/config";
+import { ROUTES } from "@/shared/config/routes";
 import { Button } from "@/shared/ui/Button";
 import { PageProgressBar } from "@/shared/ui/PageProgressBar";
 import { StatusPage } from "@/shared/ui/StatusPage";

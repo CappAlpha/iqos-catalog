@@ -19,13 +19,16 @@ const initializeBleClient = async (): Promise<void> => {
 };
 
 export const getBluetoothStrategy = async (): Promise<IBluetoothStrategy> => {
-  switch (BLUETOOTH_SUPPORT.transport) {
-    case "native":
-      await initializeBleClient();
-      return new (await import("../api/nativeBluetooth")).NativeBluetooth();
-    case "web":
-      return new (await import("../api/webBluetooth")).WebBluetooth();
-    default:
-      throw new Error(UNSUPPORTED_MESSAGE);
+  const { transport } = BLUETOOTH_SUPPORT;
+
+  if (import.meta.env.MODE === "capacitor" && transport === "native") {
+    await initializeBleClient();
+    return new (await import("../api/nativeBluetooth")).NativeBluetooth();
   }
+
+  if (transport === "web") {
+    return new (await import("../api/webBluetooth")).WebBluetooth();
+  }
+
+  throw new Error(UNSUPPORTED_MESSAGE);
 };

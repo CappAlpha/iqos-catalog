@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { observer } from "mobx-react-lite";
 
-import { ROUTES } from "@/shared/config";
+import { ROUTES } from "@/shared/config/routes";
 import { Button } from "@/shared/ui/Button";
 
 import { cartM } from "../../model/cartM";

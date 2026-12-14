@@ -9,7 +9,13 @@ import tsEslint from "typescript-eslint";
 
 export default [
   {
-    ignores: ["dist/**", "node_modules/**", "android/**", "ios/**"],
+    ignores: [
+      "dist/**",
+      "dist-capacitor/**",
+      "node_modules/**",
+      "android/**",
+      "ios/**",
+    ],
   },
 
   // base js

@@ -3,7 +3,8 @@ import { preconnect, prefetchDNS } from "react-dom";
 import { Toaster } from "sonner";
 
 import "@/app/styles/global.scss";
-import { IQOS_ORIGIN, IS_ANDROID } from "@/shared/config";
+import { IQOS_ORIGIN } from "@/shared/config/env";
+import { IS_ANDROID } from "@/shared/config/platform";
 import { useVh } from "@/shared/hooks/useVh";
 import { PageLoader } from "@/shared/ui/PageLoader";
 
@@ -16,7 +17,7 @@ function App() {
   useVh();
 
   useEffect(() => {
-    if (!IS_ANDROID) return;
+    if (import.meta.env.MODE !== "capacitor" || !IS_ANDROID) return;
 
     void import("@/shared/lib/apkUpdater")
       .then(({ checkApkUpdate }) => checkApkUpdate())

@@ -30,6 +30,14 @@ jobs:
       - run: pnpm run knip
         continue-on-error: true
       - run: pnpm run test
+      - name: Check Capacitor build
+        if: github.event_name == 'pull_request'
+        run: pnpm run build:capacitor
+        env:
+          VITE_IQOS_ORIGIN: ${{ vars.VITE_IQOS_ORIGIN }}
+          VITE_FEED_URL: ${{ vars.VITE_FEED_URL }}
+          VITE_GITHUB_REPO: ${{ vars.VITE_GITHUB_REPO }}
+
       - run: pnpm run build
         env:
           VITE_IQOS_ORIGIN: ${{ vars.VITE_IQOS_ORIGIN }}

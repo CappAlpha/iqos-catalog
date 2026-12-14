@@ -2,45 +2,46 @@ import type { PreferencesPlugin } from "@capacitor/preferences";
 
 import { IS_CAPACITOR } from "@/shared/config/platform";
 
-class StorageProvider {
-  private preferences: PreferencesPlugin | null = null;
+let preferencesPromise: Promise<PreferencesPlugin> | undefined;
 
-  private async loadPreferences() {
-    if (!this.preferences) {
-      const { Preferences } = await import("@capacitor/preferences");
-      this.preferences = Preferences;
-    }
+const getPreferences = () => {
+  if (import.meta.env.MODE !== "capacitor" || !IS_CAPACITOR) {
+    return undefined;
   }
 
+  preferencesPromise ??= import("@capacitor/preferences")
+    .then(({ Preferences }) => Preferences)
+    .catch((error: unknown) => {
+      preferencesPromise = undefined;
+      throw error;
+    });
+
+  return preferencesPromise;
+};
+
+export const storage = {
   async get(key: string): Promise<{ value: string | null }> {
-    if (IS_CAPACITOR) {
-      await this.loadPreferences();
+    const loadingPreferences = getPreferences();
+    const preferences = loadingPreferences
+      ? await loadingPreferences
+      : undefined;
+    if (preferences) return preferences.get({ key });
 
-      const pref = this.preferences;
-      if (pref) {
-        return pref.get({ key });
-      }
-    }
+    return { value: globalThis.window ? localStorage.getItem(key) : null };
+  },
 
-    const value = globalThis.window ? localStorage.getItem(key) : null;
-    return { value };
-  }
-
-  async set(key: string, value: string) {
-    if (IS_CAPACITOR) {
-      await this.loadPreferences();
-
-      const pref = this.preferences;
-      if (pref) {
-        await pref.set({ key, value });
-        return;
-      }
+  async set(key: string, value: string): Promise<void> {
+    const loadingPreferences = getPreferences();
+    const preferences = loadingPreferences
+      ? await loadingPreferences
+      : undefined;
+    if (preferences) {
+      await preferences.set({ key, value });
+      return;
     }
 
     if (globalThis.window) {
       localStorage.setItem(key, value);
     }
-  }
-}
-
-export const storage = new StorageProvider();
+  },
+};

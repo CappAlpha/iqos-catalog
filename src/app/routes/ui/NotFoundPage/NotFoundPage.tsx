@@ -1,4 +1,4 @@
-import { ROUTES } from "@/shared/config";
+import { ROUTES } from "@/shared/config/routes";
 import { StatusPage } from "@/shared/ui/StatusPage";
 import { TransitionNavLink } from "@/shared/ui/TransitionNavLink";
 

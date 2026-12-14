@@ -1,6 +1,6 @@
 import axios, { type AxiosRequestConfig } from "axios";
 
-import { FEED_URL } from "@/shared/config";
+import { FEED_URL } from "@/shared/config/env";
 import { formatError } from "@/shared/lib/axiosFormatError";
 import { logsM, type IAppLogger } from "@/shared/lib/logger";
 import { showToast } from "@/shared/lib/showToast";

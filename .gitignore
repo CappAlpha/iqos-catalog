@@ -8,11 +8,13 @@ lerna-debug.log*
 
 node_modules
 dist
+dist-capacitor
 dist-ssr
 *.local
 *.docx
 *.txt
 bundle-stats.html
+bundle-stats-capacitor.html
 openspec
 
 # Editor directories and files

@@ -3,7 +3,7 @@ import { FileTransfer } from "@capacitor/file-transfer";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { FileOpener } from "@capawesome-team/capacitor-file-opener";
 
-import { GITHUB_RELEASES_API } from "@/shared/config";
+import { GITHUB_RELEASES_API } from "@/shared/config/env";
 import { showToast } from "@/shared/lib/showToast";
 
 const VERSION_REGEX = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+].*)?$/;

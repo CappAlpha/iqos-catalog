@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("axios", () => ({
   default: { get: mocks.get, isCancel: () => false },
 }));
-vi.mock("@/shared/config", () => ({
+vi.mock("@/shared/config/env", () => ({
   FEED_URL: "https://example.invalid/feed",
 }));
 vi.mock("../../features/model/constants", () => ({

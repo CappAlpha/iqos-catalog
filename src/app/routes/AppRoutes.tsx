@@ -1,6 +1,6 @@
 import { createBrowserRouter, RouterProvider } from "react-router";
 
-import { ROUTER_BASENAME } from "@/shared/config";
+import { IS_CAPACITOR } from "@/shared/config/platform";
 import { navigationInstrumentation } from "@/shared/lib/navigationInstrumentation";
 import { PageLoader } from "@/shared/ui/PageLoader";
 
@@ -9,6 +9,8 @@ import { AppLayout } from "../layout/AppLayout";
 import { lazyRouteChildren } from "./routeConfig";
 import { ErrorPage } from "./ui/ErrorPage";
 import { NotFoundPage } from "./ui/NotFoundPage";
+
+const basename = IS_CAPACITOR ? "/" : import.meta.env.BASE_URL;
 
 const router = createBrowserRouter(
   [
@@ -30,7 +32,7 @@ const router = createBrowserRouter(
       ],
     },
   ],
-  { basename: ROUTER_BASENAME, instrumentations: [navigationInstrumentation] },
+  { basename, instrumentations: [navigationInstrumentation] },
 );
 
 export const AppRoutes = () => <RouterProvider router={router} />;

@@ -1,6 +1,6 @@
 import { makeAutoObservable, observableShallow } from "mobx";
 
-import { IS_DEV } from "@/shared/config";
+import { IS_DEV } from "@/shared/config/env";
 
 import type { IAppLogger, ILogEntry, TLogType } from "./types";
 

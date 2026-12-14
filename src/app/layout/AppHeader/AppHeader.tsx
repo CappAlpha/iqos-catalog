@@ -6,10 +6,10 @@ import { cartM } from "@/modules/cart/features/model/cartM";
 import { usbM } from "@/modules/usb/features/model/usbM";
 import {
   BLUETOOTH_SUPPORT,
-  ROUTES,
-  SHOW_USB,
+  SHOW_USB_ROUTE,
   USB_SUPPORT,
-} from "@/shared/config";
+} from "@/shared/config/platform";
+import { ROUTES } from "@/shared/config/routes";
 import type { TDeviceUnavailableReason } from "@/shared/config/types";
 import { Header, type IHeaderLinkItem } from "@/shared/ui/Header";
 
@@ -38,7 +38,7 @@ export const AppHeader = observer(() => {
       to: ROUTES.BLUETOOTH,
       text: "Bluetooth",
       Icon: BluetoothIcon,
-      isConnected: bluetoothM.status === "connected",
+      isConnected: bluetoothM.isConnected,
       disabledReason:
         BLUETOOTH_SUPPORT.unavailableReason === null
           ? undefined
@@ -46,12 +46,12 @@ export const AppHeader = observer(() => {
     },
   ];
 
-  if (SHOW_USB) {
+  if (SHOW_USB_ROUTE) {
     links.push({
       to: ROUTES.USB,
       text: "USB",
       Icon: USBIcon,
-      isConnected: usbM.status === "connected",
+      isConnected: usbM.isConnected,
       disabledReason:
         USB_SUPPORT.unavailableReason === null
           ? undefined

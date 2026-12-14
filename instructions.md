@@ -7,7 +7,7 @@ Read [AGENTS.md](AGENTS.md) for project rules and package-manager requirements.
 Use Node.js 24. Inspect scripts and configuration before running checks and obtain any permissions required by the global rules.
 
 - `pnpm dev` starts the Vite development server. Vite can load protected environment files.
-- `pnpm build` checks types with `tsc -b` and builds the web app with Vite. `pnpm build:capacitor` also runs Capacitor sync. Both build scripts can write TypeScript build metadata to `node_modules/.tmp` and write web output to protected `dist/`.
+- `pnpm build` checks types with `tsc -b` and builds the web app into protected `dist/`. `pnpm build:capacitor` checks types, builds the app into `dist-capacitor/`, and runs Capacitor sync. Both build scripts can write TypeScript build metadata to `node_modules/.tmp`.
 - `pnpm lint` writes ESLint's cache. `pnpm lint:fix` also applies fixes to files. Use `pnpm lint:all` for a full pass without cached results because type-aware rules can depend on other files.
 - `pnpm test` runs Vitest once. `pnpm test:watch` runs it in watch mode. Use `pnpm exec vitest run src/path/to/file.test.ts` for an individual test.
 - `pnpm knip` reports unused code and dependencies.
@@ -19,6 +19,8 @@ Vitest uses [vitest.config.ts](vitest.config.ts) to run `src/**/*.test.ts` in No
 ## CI & Publishing
 
 [The CI workflow](.github/workflows/ci.yml) runs `pnpm lint:all` → `pnpm knip` → `pnpm test` → `pnpm build` on pull requests targeting `main` and on pushes to `main`. Knip findings are informational (`continue-on-error`).
+
+On pull requests, CI also runs `pnpm build:capacitor` before `pnpm build` to verify the Capacitor build and sync before the web output exists.
 
 After those checks succeed on a push to `main`, including a PR merge, CI deploys the web build to GitHub Pages and builds the Android debug APK for GitHub Release `v1.0.<run_number>`.
 
@@ -40,8 +42,8 @@ Environment files, including `.env.example` and `.env`, are protected by the glo
 
 - The web build uses `/iqos-catalog/` as the Vite base path for GitHub Pages. The web router uses `import.meta.env.BASE_URL` as its basename. Keep the router and asset paths consistent with the base path. CI copies `dist/index.html` to `dist/404.html` as the fallback for direct navigation to SPA routes.
 - The Capacitor router uses `/` as its basename and assets use relative paths.
-- `pnpm build:capacitor` uses Vite mode `capacitor` with base path `./`, then runs `pnpm exec cap sync` for configured native platforms. `capacitor.config.ts` sets `webDir` to `dist`. Sync modifies native project files and requires access to protected build output. Inspect the scope and obtain the required permission before running it.
-- The Vite visualizer writes `bundle-stats.html` and has `open: true`, so a build can also open its report in a browser.
+- `pnpm build:capacitor` uses Vite mode `capacitor` with base path `./` and output directory `dist-capacitor/`. `capacitor.config.ts` uses that directory as `webDir`. The subsequent `pnpm exec cap sync` modifies native project files and can copy protected assets. Inspect the scope and obtain the required permission before running it.
+- The Vite visualizer writes `bundle-stats.html` for the web build and `bundle-stats-capacitor.html` for the Capacitor build. Open either report manually in a browser.
 
 ## Architecture & Structure
 
@@ -49,7 +51,7 @@ Environment files, including `.env.example` and `.env`, are protected by the glo
 - **Imports:** Use `@/` alias for `src` mapping.
 - **Project structure:** see [README.md](README.md) ("Описание архитектуры") — it is the canonical description. Short version: domain modules in `src/modules/<domain>/` (`bluetooth`, `usb`, `catalog`, `cart`), each containing `pages/`, `features/`, `tests/`; features are split into `ui`, `model`, `api`, `lib`, `hooks` segments.
 - **Device Features:** Bluetooth and USB implement platform-specific strategy interfaces. Do not branch platform logic inside page components.
-- **Platform Detection:** Centralized in `src/shared/config/platform.ts`. Native code uses Capacitor; web code uses Web Bluetooth/Web USB. Native APIs must be dynamically imported.
+- **Platform Detection:** Centralized in `src/shared/config/platform.ts`. Only builds in Vite mode `capacitor` use the native bridge. Guard native dynamic imports with a direct Vite mode check so the web build excludes those modules. Native features use Capacitor. Browser features use Web Bluetooth and Web USB.
 - **Device Support:** `USB_SUPPORT` and `BLUETOOTH_SUPPORT` provide the selected transport (`native`, `web`, or `null`) and a reason code when unavailable. Models, strategy factories, and navigation use this same result. Native platforms never fall back to Web APIs when a plugin is unavailable.
 
 ## Styling Conventions

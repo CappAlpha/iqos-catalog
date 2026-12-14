@@ -6,12 +6,19 @@ import svgr from "vite-plugin-svgr";
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
+  const capacitorBuild = mode === "capacitor";
+
   return {
-    base: mode === "capacitor" ? "./" : "/iqos-catalog/",
+    base: capacitorBuild ? "./" : "/iqos-catalog/",
     plugins: [
       react({ compiler: true }),
       svgr(),
-      visualizer({ open: true, filename: "bundle-stats.html" }),
+      visualizer({
+        open: false,
+        filename: capacitorBuild
+          ? "bundle-stats-capacitor.html"
+          : "bundle-stats.html",
+      }),
     ],
     css: {
       preprocessorOptions: {
@@ -25,6 +32,7 @@ export default defineConfig(({ mode }) => {
       },
     } as CSSOptions,
     build: {
+      outDir: capacitorBuild ? "dist-capacitor" : "dist",
       target: "es2022",
       minify: true,
       rolldownOptions: {
