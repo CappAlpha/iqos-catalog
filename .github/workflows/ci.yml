@@ -75,10 +75,9 @@ jobs:
 
   build-apk:
     runs-on: ubuntu-latest
-    needs: build-and-test
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v7
 
@@ -129,12 +128,28 @@ jobs:
         with:
           name: app-debug.apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  publish-apk:
+    runs-on: ubuntu-latest
+    needs: [build-and-test, build-apk]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: app-debug.apk
+          path: ./release
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v1.0.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: Release v1.0.${{ github.run_number }}
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          files: release/app-debug.apk
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

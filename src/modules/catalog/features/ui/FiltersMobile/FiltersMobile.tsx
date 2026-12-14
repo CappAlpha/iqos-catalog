@@ -49,9 +49,7 @@ export const FiltersMobile = observer(({ className, onApply }: IProps) => {
 
   useScrollBlock(isOpen);
 
-  useOutsideClick(() => {
-    if (isOpen) handleCancel();
-  }, wrapRef);
+  useOutsideClick(handleCancel, wrapRef, isOpen);
 
   return (
     <>

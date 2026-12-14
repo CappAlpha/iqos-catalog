@@ -22,9 +22,11 @@ Vitest uses [vitest.config.ts](vitest.config.ts) to run `src/**/*.test.ts` in No
 
 On pull requests, CI also runs `pnpm build:capacitor` before `pnpm build` to verify the Capacitor build and sync before the web output exists.
 
-After those checks succeed on a push to `main`, including a PR merge, CI deploys the web build to GitHub Pages and builds the Android debug APK for GitHub Release `v1.0.<run_number>`.
+On pushes to `main`, including PR merges, CI builds the Android debug APK alongside `build-and-test`. The web deploy starts after `build-and-test` succeeds. The `publish-apk` job creates GitHub Release `v1.0.<run_number>` after both `build-and-test` and `build-apk` succeed.
 
 Any push requires explicit permission under the global rules. A push to `main` additionally requires explicit authorization for the resulting deployment and release; permission to push alone does not authorize those side effects.
+
+For timing comparisons, measure from the start of the CI run to `Create GitHub Release` and to successful deployment in the matching `pages-build-deployment` run. Compare `Build Android APK` and the Gradle cache restore and save times separately for hits and misses. A change to `android/gradle.properties` changes the Gradle cache key, so measure again after the first successful build populates the new cache.
 
 ## Environment Variables
 

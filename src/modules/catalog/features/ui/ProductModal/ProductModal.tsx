@@ -3,7 +3,7 @@ import { observer } from "mobx-react-lite";
 import { useId, useRef, useState } from "react";
 
 import { cartM } from "@/modules/cart/features/model/cartM";
-import { useOnButtonDown } from "@/shared/hooks/useOnButtonDown";
+import { useEscapeKey } from "@/shared/hooks/useEscapeKey";
 import { useOutsideClick } from "@/shared/hooks/useOutsideClick";
 import { useScrollBlock } from "@/shared/hooks/useScrollBlock";
 import { formatPrice } from "@/shared/lib/formatPrice";
@@ -52,7 +52,7 @@ export const ProductModal = observer(
 
     useScrollBlock(true);
     useOutsideClick(onClose, modalRef);
-    useOnButtonDown("Escape", onClose);
+    useEscapeKey(onClose);
 
     return (
       <div className={s.root}>

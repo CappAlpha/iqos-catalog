@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { useState, useRef, type ReactNode } from "react";
 
-import { useOnButtonDown } from "@/shared/hooks/useOnButtonDown";
+import { useEscapeKey } from "@/shared/hooks/useEscapeKey";
 import { useOutsideClick } from "@/shared/hooks/useOutsideClick";
 
 import s from "./Select.module.scss";
@@ -47,9 +47,10 @@ export const Select = <T extends string | number>({
     setIsOpen(false);
   }
 
-  useOutsideClick(() => setIsOpen(false), selectRef);
+  const closeMenu = () => setIsOpen(false);
 
-  useOnButtonDown("Escape", () => setIsOpen(false), !isOpen);
+  useOutsideClick(closeMenu, selectRef, isOpen);
+  useEscapeKey(closeMenu, isOpen);
 
   const toggle = () => {
     if (!disabled) setIsOpen((open) => !open);
@@ -58,7 +59,7 @@ export const Select = <T extends string | number>({
   const handleSelect = (optionId: T) => {
     if (disabled) return;
     onChange(optionId);
-    setIsOpen(false);
+    closeMenu();
   };
 
   return (
