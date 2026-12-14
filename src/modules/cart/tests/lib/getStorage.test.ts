@@ -6,7 +6,14 @@ const preferences = vi.hoisted(() => ({
   set: vi.fn<PreferencesPlugin["set"]>(),
 }));
 
-vi.mock("@capacitor/preferences", () => ({ Preferences: preferences }));
+vi.mock("@capacitor/preferences", () => ({
+  Preferences: {
+    ...preferences,
+    get then(): never {
+      throw new Error("Capacitor Preferences was treated as a thenable");
+    },
+  },
+}));
 
 const local = {
   getItem: vi.fn<Storage["getItem"]>(),

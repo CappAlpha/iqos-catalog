@@ -2,41 +2,37 @@ import type { PreferencesPlugin } from "@capacitor/preferences";
 
 import { IS_CAPACITOR } from "@/shared/config/platform";
 
-let preferencesPromise: Promise<PreferencesPlugin> | undefined;
+let modulePromise: Promise<{ Preferences: PreferencesPlugin }> | undefined;
 
-const getPreferences = () => {
+const loadPreferencesModule = () => {
   if (import.meta.env.MODE !== "capacitor" || !IS_CAPACITOR) {
     return undefined;
   }
 
-  preferencesPromise ??= import("@capacitor/preferences")
-    .then(({ Preferences }) => Preferences)
-    .catch((error: unknown) => {
-      preferencesPromise = undefined;
-      throw error;
-    });
+  modulePromise ??= import("@capacitor/preferences").catch((error: unknown) => {
+    modulePromise = undefined;
+    throw error;
+  });
 
-  return preferencesPromise;
+  return modulePromise;
 };
 
 export const storage = {
   async get(key: string): Promise<{ value: string | null }> {
-    const loadingPreferences = getPreferences();
-    const preferences = loadingPreferences
-      ? await loadingPreferences
-      : undefined;
-    if (preferences) return preferences.get({ key });
+    const loadingPreferences = loadPreferencesModule();
+    if (loadingPreferences) {
+      const { Preferences } = await loadingPreferences;
+      return Preferences.get({ key });
+    }
 
     return { value: globalThis.window ? localStorage.getItem(key) : null };
   },
 
   async set(key: string, value: string): Promise<void> {
-    const loadingPreferences = getPreferences();
-    const preferences = loadingPreferences
-      ? await loadingPreferences
-      : undefined;
-    if (preferences) {
-      await preferences.set({ key, value });
+    const loadingPreferences = loadPreferencesModule();
+    if (loadingPreferences) {
+      const { Preferences } = await loadingPreferences;
+      await Preferences.set({ key, value });
       return;
     }
 
