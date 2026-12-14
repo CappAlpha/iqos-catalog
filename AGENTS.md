@@ -1,6 +1,7 @@
 # Project Agent Instructions
 
 - Read [instructions.md](instructions.md) before changing code or running project commands. It covers local commands, builds, CI, and architecture.
+- Follow [styleguide.md](styleguide.md) for code style, naming, and exports.
 - Follow the global rules for file access, Git, dependencies, and network operations.
 
 ## Package Manager
@@ -21,13 +22,6 @@
 
 - **TypeScript Strictness:** Never use `any`. Use `unknown` with type guards or explicit generics. Keep shared domain types in the module's `model/types.ts` or an existing shared types location; component-local props may stay with the component.
 - **Optional Props:** Do not use conditional object spreads just to work around `exactOptionalPropertyTypes` when passing a prop. If callers should be allowed to pass `undefined` explicitly, reflect that in the prop type (for example, `prop?: TValue | undefined`) and keep the call site direct.
-- **Exports:** Prefer explicit named exports over default exports; preserve default exports required by tool configuration or framework conventions.
-- **Naming Conventions:**
-  - Components: `PascalCase`
-  - Hooks: `useCamelCase`
-  - Helpers/Utilities: `camelCase`
-  - Stores (MobX models): `camelCase` with `M` suffix (e.g. `cartM.ts`, `usbM.ts`)
-  - Types/Interfaces: `PascalCase`; interfaces are prefixed with `I` (e.g. `IUsbStrategy`, `IProps`), type aliases with `T` (e.g. `TCartItem`, `TSortKey`). Ambient declarations (`Window`, `ImportMeta`) keep their standard names.
 
 ## Styling Conventions
 
