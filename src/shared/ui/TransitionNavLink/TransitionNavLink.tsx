@@ -9,36 +9,33 @@ export interface ITransitionNavLinkProps extends Omit<
 
 export const TransitionNavLink = ({
   to,
-  children,
   onPreloadRoute,
   onMouseEnter,
   onTouchStart,
   onFocus,
   ...props
 }: ITransitionNavLinkProps) => {
-  const handlePreload = () => {
-    const target = typeof to === "string" ? to : to.pathname;
-    if (target) onPreloadRoute?.(target);
+  const preloadTargetRoute = () => {
+    const routePath = typeof to === "string" ? to : to.pathname;
+    if (routePath) onPreloadRoute?.(routePath);
   };
 
   return (
     <NavLink
       to={to}
       onMouseEnter={(e) => {
-        handlePreload();
+        preloadTargetRoute();
         onMouseEnter?.(e);
       }}
       onFocus={(e) => {
-        handlePreload();
+        preloadTargetRoute();
         onFocus?.(e);
       }}
       onTouchStart={(e) => {
-        handlePreload();
+        preloadTargetRoute();
         onTouchStart?.(e);
       }}
       {...props}
-    >
-      {children}
-    </NavLink>
+    />
   );
 };
