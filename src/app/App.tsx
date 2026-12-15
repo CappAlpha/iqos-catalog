@@ -10,21 +10,23 @@ import { PageLoader } from "@/shared/ui/PageLoader";
 
 import { AppRoutes } from "./routes/AppRoutes";
 
-function App() {
+const checkForAndroidUpdate = () => {
+  if (import.meta.env.MODE !== "capacitor" || !IS_ANDROID) return;
+
+  void import("@/shared/lib/apkUpdater")
+    .then(({ checkApkUpdate }) => checkApkUpdate())
+    .catch((error: unknown) => {
+      console.error("Ошибка проверки обновления приложения", error);
+    });
+};
+
+const App = () => {
   preconnect(IQOS_ORIGIN);
   prefetchDNS(IQOS_ORIGIN);
 
   useVh();
 
-  useEffect(() => {
-    if (import.meta.env.MODE !== "capacitor" || !IS_ANDROID) return;
-
-    void import("@/shared/lib/apkUpdater")
-      .then(({ checkApkUpdate }) => checkApkUpdate())
-      .catch((error: unknown) => {
-        console.error("Ошибка проверки обновления приложения", error);
-      });
-  }, []);
+  useEffect(checkForAndroidUpdate, []);
 
   return (
     <>
@@ -36,6 +38,6 @@ function App() {
       </div>
     </>
   );
-}
+};
 
 export default App;

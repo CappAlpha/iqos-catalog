@@ -15,22 +15,17 @@ $breakpoints: (
 
 @mixin breakpoint($point, $type: max) {
   $delta: 0;
-
-  @if $type==max {
+  @if $type == max {
     $delta: 0.1;
   }
 
-  @if meta.type-of($point) ==number {
-    @media (#{$type}-width: ($point - $delta + px)) {
-      @content;
-    }
-  } @else {
-    $breakpoint: map.get($breakpoints, #{$point});
-    $breakpointValue: $breakpoint - $delta + px;
+  $width: $point;
+  @if meta.type-of($point) != number {
+    $width: map.get($breakpoints, #{$point});
+  }
 
-    @media (#{$type}-width: $breakpointValue) {
-      @content;
-    }
+  @media (#{$type}-width: ($width - $delta + px)) {
+    @content;
   }
 }
 
@@ -65,18 +60,16 @@ $breakpoints: (
   }
 }
 
-@mixin wrapPage {
-  max-width: 1480px;
-  margin-inline: auto;
-  padding-block: clamp(20px, 2.5vw, 40px)
-    max(100px, var(--page-bottom-clearance, 0px));
-  padding-inline: clamp(16px, 2.5vw, 40px);
-}
-
 @mixin wrap {
   max-width: 1480px;
   margin-inline: auto;
   padding-inline: clamp(16px, 2.5vw, 40px);
+}
+
+@mixin wrapPage {
+  @include wrap;
+  padding-block: clamp(20px, 2.5vw, 40px)
+    max(100px, var(--page-bottom-clearance, 0px));
 }
 
 @mixin pseudo {

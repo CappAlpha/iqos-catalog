@@ -3,6 +3,7 @@
 @use "./variables";
 
 $route-fade-out-duration: 140ms;
+$fallback-fonts: -apple-system, system-ui, Arial, sans-serif;
 
 @font-face {
   font-family: "IQOS";
@@ -22,12 +23,7 @@ body {
   height: 100%;
   color: var(--dark-gray);
   background: var(--white);
-  font-family:
-    IQOS,
-    -apple-system,
-    system-ui,
-    Arial,
-    sans-serif;
+  font-family: IQOS, $fallback-fonts;
   font-weight: 400;
   font-size: 14px;
   user-select: text;
@@ -61,10 +57,7 @@ h6 {
   color: var(--dark-gray);
   font-family:
     IQOS Bold,
-    -apple-system,
-    system-ui,
-    Arial,
-    sans-serif;
+    $fallback-fonts;
   text-wrap: balance;
 }
 
@@ -87,10 +80,7 @@ p {
 b {
   font-family:
     IQOS Bold,
-    -apple-system,
-    system-ui,
-    Arial,
-    sans-serif;
+    $fallback-fonts;
   font-weight: 700;
 }
 

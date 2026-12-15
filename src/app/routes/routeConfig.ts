@@ -3,40 +3,35 @@ import type { RouteObject } from "react-router";
 import { SHOW_USB_ROUTE } from "@/shared/config/platform";
 import { ROUTES } from "@/shared/config/routes";
 
-const routeLoaders = {
-  [ROUTES.CATALOG]: () => import("@/modules/catalog/pages/catalogRoute"),
-  [ROUTES.CART]: () => import("@/modules/cart/pages/ui/cart"),
-  [ROUTES.BLUETOOTH]: () => import("@/modules/bluetooth/pages/ui/bluetooth"),
-  [ROUTES.USB]: SHOW_USB_ROUTE
-    ? () => import("@/modules/usb/pages/ui/usb")
-    : undefined,
-} as const;
+type TRouteModule = Pick<RouteObject, "loader" | "shouldRevalidate"> & {
+  default: NonNullable<RouteObject["Component"]>;
+};
 
-type TRoutePath = (typeof ROUTES)[keyof typeof ROUTES];
+const routeLoaders = new Map<string, () => Promise<TRouteModule>>([
+  [ROUTES.CATALOG, () => import("@/modules/catalog/pages/catalogRoute")],
+  [ROUTES.CART, () => import("@/modules/cart/pages/ui/cart")],
+  [ROUTES.BLUETOOTH, () => import("@/modules/bluetooth/pages/ui/bluetooth")],
+]);
+
+if (SHOW_USB_ROUTE) {
+  routeLoaders.set(ROUTES.USB, () => import("@/modules/usb/pages/ui/usb"));
+}
 
 export const preloadRoute = (to: string): void => {
-  const cleanPath = to.split(/[?#]/, 1)[0] as TRoutePath;
-  if (!Object.hasOwn(routeLoaders, cleanPath)) return;
+  const [path] = to.split(/[?#]/, 1);
+  const loadRoute = routeLoaders.get(path);
+  if (!loadRoute) return;
 
-  const loader = routeLoaders[cleanPath];
-  if (loader) {
-    void loader().catch((error: unknown) => {
-      console.warn(`Ошибка предзагрузки маршрута ${cleanPath}`, error);
-    });
-  }
+  void loadRoute().catch((error: unknown) => {
+    console.warn(`Ошибка предзагрузки маршрута ${path}`, error);
+  });
 };
 
 export const lazyRouteChildren = (): RouteObject[] =>
-  Object.entries(routeLoaders).flatMap(([path, loader]) => {
-    if (!loader) return [];
-
-    return [
-      {
-        path,
-        lazy: async () => {
-          const { default: Component, ...route } = await loader();
-          return { Component, ...route };
-        },
-      },
-    ];
-  });
+  Array.from(routeLoaders, ([path, loadRoute]) => ({
+    path,
+    lazy: async () => {
+      const { default: Component, ...route } = await loadRoute();
+      return { Component, ...route };
+    },
+  }));

@@ -15,57 +15,67 @@ import { Header, type IHeaderLinkItem } from "@/shared/ui/Header";
 
 import { preloadRoute } from "../../routes/routeConfig";
 
-const BLUETOOTH_UNAVAILABLE_MESSAGES: Record<TDeviceUnavailableReason, string> =
-  {
-    "native-platform-unsupported":
-      "Bluetooth-подключение недоступно на этой платформе.",
-    "native-plugin-unavailable": "В приложении недоступен модуль Bluetooth.",
-    "web-api-unavailable":
-      "Браузер или текущая среда не поддерживает Web Bluetooth.",
-  };
+const BluetoothUnavailableMessages: Record<TDeviceUnavailableReason, string> = {
+  "native-platform-unsupported":
+    "Bluetooth-подключение недоступно на этой платформе.",
+  "native-plugin-unavailable": "В приложении недоступен модуль Bluetooth.",
+  "web-api-unavailable":
+    "Браузер или текущая среда не поддерживает Web Bluetooth.",
+};
 
-const USB_UNAVAILABLE_MESSAGES: Record<TDeviceUnavailableReason, string> = {
+const UsbUnavailableMessages: Record<TDeviceUnavailableReason, string> = {
   "native-platform-unsupported":
     "USB-подключение недоступно на этой платформе.",
   "native-plugin-unavailable": "В приложении не установлен модуль USB.",
   "web-api-unavailable": "Браузер или текущая среда не поддерживает Web USB.",
 };
 
+const getUnavailableMessage = (
+  reason: TDeviceUnavailableReason | null,
+  messages: Record<TDeviceUnavailableReason, string>,
+) => (reason === null ? undefined : messages[reason]);
+
+const bluetoothUnavailableMessage = getUnavailableMessage(
+  BLUETOOTH_SUPPORT.unavailableReason,
+  BluetoothUnavailableMessages,
+);
+const usbUnavailableMessage = getUnavailableMessage(
+  USB_SUPPORT.unavailableReason,
+  UsbUnavailableMessages,
+);
+
 export const AppHeader = observer(() => {
-  const links: IHeaderLinkItem[] = [
-    { to: ROUTES.CATALOG, text: "Каталог", Icon: CatalogIcon },
+  const deviceLinks: IHeaderLinkItem[] = [
     {
       to: ROUTES.BLUETOOTH,
       text: "Bluetooth",
       Icon: BluetoothIcon,
       isConnected: bluetoothM.isConnected,
-      disabledReason:
-        BLUETOOTH_SUPPORT.unavailableReason === null
-          ? undefined
-          : BLUETOOTH_UNAVAILABLE_MESSAGES[BLUETOOTH_SUPPORT.unavailableReason],
+      disabledReason: bluetoothUnavailableMessage,
     },
   ];
 
   if (SHOW_USB_ROUTE) {
-    links.push({
+    deviceLinks.push({
       to: ROUTES.USB,
       text: "USB",
       Icon: USBIcon,
       isConnected: usbM.isConnected,
-      disabledReason:
-        USB_SUPPORT.unavailableReason === null
-          ? undefined
-          : USB_UNAVAILABLE_MESSAGES[USB_SUPPORT.unavailableReason],
+      disabledReason: usbUnavailableMessage,
     });
   }
 
-  links.push({
-    to: ROUTES.CART,
-    text: "Корзина",
-    Icon: CartIcon,
-    badgeCount: cartM.uniqueItemsCount,
-    isBadgeUpdating: cartM.isCartUpdating,
-  });
+  const links: IHeaderLinkItem[] = [
+    { to: ROUTES.CATALOG, text: "Каталог", Icon: CatalogIcon },
+    ...deviceLinks,
+    {
+      to: ROUTES.CART,
+      text: "Корзина",
+      Icon: CartIcon,
+      badgeCount: cartM.uniqueItemsCount,
+      isBadgeUpdating: cartM.isCartUpdating,
+    },
+  ];
 
   return (
     <Header

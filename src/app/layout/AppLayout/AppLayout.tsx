@@ -18,7 +18,7 @@ const suppressRootFade = () => {
 export const AppLayout = () => {
   const { pathname } = useLocation();
   const { state } = useNavigation();
-  const isNavigating = state === "loading" || state === "submitting";
+  const isNavigating = state !== "idle";
 
   return (
     <div className={s.root}>
@@ -36,8 +36,11 @@ export const AppLayout = () => {
           <Outlet />
         </div>
       </ViewTransition>
-      {!isNavigating && <ScrollToTop className={s.scrollToTop} />}
-      {isNavigating && <PageLoader />}
+      {isNavigating ? (
+        <PageLoader />
+      ) : (
+        <ScrollToTop className={s.scrollToTop} />
+      )}
     </div>
   );
 };

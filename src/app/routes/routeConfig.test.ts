@@ -1,17 +1,71 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { preloadRoute } from "./routeConfig";
+import { lazyRouteChildren, preloadRoute } from "./routeConfig";
+
+vi.mock("@/modules/catalog/pages/catalogRoute", () => ({
+  default: () => null,
+  loader: () => null,
+  shouldRevalidate: () => false,
+}));
+
+const stubNativePlatform = (
+  platform: "android" | "ios",
+  isPluginAvailable = true,
+) => {
+  vi.stubEnv("MODE", "capacitor");
+  vi.stubGlobal("window", {
+    Capacitor: {
+      isNativePlatform: () => true,
+      getPlatform: () => platform,
+      isPluginAvailable: () => isPluginAvailable,
+    },
+  });
+};
+
+it("передаёт компонент и настройки загрузки каталога в роутер", async () => {
+  const catalogRoute = lazyRouteChildren().find(({ path }) => path === "/");
+  const lazy = catalogRoute?.lazy;
+  if (typeof lazy !== "function") {
+    throw new Error("У каталога отсутствует ленивая загрузка");
+  }
+
+  const {
+    default: Component,
+    loader,
+    shouldRevalidate,
+  } = await import("@/modules/catalog/pages/catalogRoute");
+
+  await expect(lazy()).resolves.toEqual({
+    Component,
+    loader,
+    shouldRevalidate,
+  });
+});
 
 describe("preloadRoute", () => {
   it.each(["constructor", "toString"])(
-    "ignores inherited route key %s",
+    "игнорирует ключ прототипа %s",
     (path) => {
       expect(() => preloadRoute(path)).not.toThrow();
     },
   );
+
+  it("предзагружает маршрут, даже если в ссылке есть параметры и якорь", async () => {
+    const loadCartModule = vi.fn(() => ({ default: () => null }));
+    vi.doMock("@/modules/cart/pages/ui/cart", loadCartModule);
+
+    try {
+      preloadRoute("/cart?source=catalog#history");
+      await vi.dynamicImportSettled();
+
+      expect(loadCartModule).toHaveBeenCalledOnce();
+    } finally {
+      vi.doUnmock("@/modules/cart/pages/ui/cart");
+    }
+  });
 });
 
-describe("USB route", () => {
+describe("Доступность маршрутов и транспорта", () => {
   beforeEach(() => {
     vi.resetModules();
   });
@@ -21,17 +75,10 @@ describe("USB route", () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(["android", "ios"])(
-    "hides USB in the native %s app",
+  it.each(["android", "ios"] as const)(
+    "скрывает USB в приложении на %s",
     async (platform) => {
-      vi.stubEnv("MODE", "capacitor");
-      vi.stubGlobal("window", {
-        Capacitor: {
-          isNativePlatform: () => true,
-          getPlatform: () => platform,
-          isPluginAvailable: () => true,
-        },
-      });
+      stubNativePlatform(platform);
       vi.stubGlobal("navigator", { usb: {} });
 
       const { lazyRouteChildren } = await import("./routeConfig");
@@ -46,7 +93,7 @@ describe("USB route", () => {
   );
 
   it.each([true, false])(
-    "keeps the web route with WebUSB support set to %s",
+    "оставляет маршрут USB в браузере при поддержке WebUSB = %s",
     async (supportsUsb) => {
       vi.stubGlobal("window", undefined);
       vi.stubGlobal("navigator", supportsUsb ? { usb: {} } : {});
@@ -61,7 +108,7 @@ describe("USB route", () => {
     },
   );
 
-  it("keeps web transports and the USB route when a native bridge is present in the web build", async () => {
+  it("использует веб-транспорт и оставляет маршрут USB при наличии нативного моста в веб-сборке", async () => {
     vi.stubEnv("MODE", "production");
     const isNativePlatform = vi.fn(() => true);
     vi.stubGlobal("window", { Capacitor: { isNativePlatform } });
@@ -77,15 +124,8 @@ describe("USB route", () => {
     expect(lazyRouteChildren().map(({ path }) => path)).toContain("/usb");
   });
 
-  it("keeps Bluetooth unavailable when the native plugin is missing and a web API exists", async () => {
-    vi.stubEnv("MODE", "capacitor");
-    vi.stubGlobal("window", {
-      Capacitor: {
-        isNativePlatform: () => true,
-        getPlatform: () => "android",
-        isPluginAvailable: () => false,
-      },
-    });
+  it("считает Bluetooth недоступным в приложении без нативного плагина при наличии Web Bluetooth", async () => {
+    stubNativePlatform("android", false);
     vi.stubGlobal("navigator", { bluetooth: {} });
 
     const { BLUETOOTH_SUPPORT } = await import("@/shared/config/platform");
