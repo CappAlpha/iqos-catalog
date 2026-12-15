@@ -4,7 +4,7 @@ import { Button } from "../Button";
 
 import s from "./CounterBtns.module.scss";
 
-interface IProps {
+interface ICounterBtnsProps {
   quantity: number;
   isDecLoading: boolean;
   isIncLoading: boolean;
@@ -24,7 +24,13 @@ export const CounterBtns = ({
   onIncrease,
   disabled = false,
   className,
-}: IProps) => {
+}: ICounterBtnsProps) => {
+  const quantityClassName = clsx(
+    s.quantity,
+    isCountChanged && s.updatingText,
+    disabled && s.disabledText,
+  );
+
   return (
     <div className={clsx(s.root, className)}>
       <Button
@@ -37,15 +43,7 @@ export const CounterBtns = ({
         &#8722;
       </Button>
 
-      <span
-        className={clsx(
-          s.quantity,
-          isCountChanged && s.updatingText,
-          disabled && s.disabledText,
-        )}
-      >
-        {quantity}
-      </span>
+      <span className={quantityClassName}>{quantity}</span>
 
       <Button
         className={s.counterBtn}

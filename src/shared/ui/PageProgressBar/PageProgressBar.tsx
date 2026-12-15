@@ -14,6 +14,7 @@ export const PageProgressBar = ({ state }: Pick<Navigation, "state">) => {
 
   useEffect(() => {
     if (!isNavigating) {
+      // The initial progress bar starts in main.tsx before React mounts.
       BProgress.done();
       return;
     }

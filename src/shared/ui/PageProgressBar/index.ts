@@ -1,1 +1,1 @@
-export * from "./PageProgressBar";
+export { PageProgressBar } from "./PageProgressBar";

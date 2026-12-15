@@ -23,17 +23,17 @@ export const Checkbox = ({
   disabled,
   className,
 }: ICheckboxProps) => {
-  const styles = clsx(s.root, disabled && s.disabled, className);
+  const rootClassName = clsx(s.root, disabled && s.disabled, className);
 
   return (
-    <label className={styles}>
+    <label className={rootClassName}>
       <input
         className={s.input}
         id={id}
         name={name}
         checked={checked}
         disabled={disabled}
-        onChange={(e) => onChange(e.target.checked, e)}
+        onChange={(event) => onChange(event.target.checked, event)}
         type="checkbox"
       />
       <span className={s.box} aria-hidden="true" />

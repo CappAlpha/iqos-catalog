@@ -5,16 +5,18 @@ import ChevronDownIcon from "@/assets/icons/catalog/chevron-down.svg?react";
 
 import s from "./ScrollToTop.module.scss";
 
-interface IProps {
+interface IScrollToTopProps {
   className?: string;
 }
 
-const subscribe = (onScroll: () => void) => {
+const SCROLL_THRESHOLD_PX = 320;
+
+const subscribeToScroll = (onScroll: () => void) => {
   window.addEventListener("scroll", onScroll, { passive: true });
   return () => window.removeEventListener("scroll", onScroll);
 };
 
-const getSnapshot = () => window.scrollY >= 320;
+const hasReachedScrollThreshold = () => window.scrollY >= SCROLL_THRESHOLD_PX;
 
 const scrollToTop = () => {
   const { matches: reduceMotion } = window.matchMedia(
@@ -23,8 +25,11 @@ const scrollToTop = () => {
   window.scrollTo({ top: 0, behavior: reduceMotion ? "instant" : "smooth" });
 };
 
-export const ScrollToTop = ({ className }: IProps) => {
-  const isVisible = useSyncExternalStore(subscribe, getSnapshot);
+export const ScrollToTop = ({ className }: IScrollToTopProps) => {
+  const isVisible = useSyncExternalStore(
+    subscribeToScroll,
+    hasReachedScrollThreshold,
+  );
 
   if (!isVisible) return null;
 

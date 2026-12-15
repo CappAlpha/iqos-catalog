@@ -1,4 +1,5 @@
 .root {
+  --_scroll-to-top-background: var(--dark-gray);
   display: grid;
   grid-template: 40px / 40px;
   place-content: end;
@@ -13,7 +14,7 @@
     grid-area: 1 / 1;
     place-self: stretch;
     border-radius: inherit;
-    background: var(--dark-gray);
+    background: var(--_scroll-to-top-background);
     box-shadow: 0 2px 8px var(--gray-shadow);
     content: "";
   }
@@ -26,12 +27,12 @@
 
   &:active,
   &:focus-visible {
-    background: var(--accent-color);
+    --_scroll-to-top-background: var(--accent-color);
     color: var(--dark-gray);
   }
 
   @include hoverDevice {
-    background: var(--accent-color);
+    --_scroll-to-top-background: var(--accent-color);
     color: var(--dark-gray);
   }
 

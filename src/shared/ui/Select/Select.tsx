@@ -11,6 +11,8 @@ export interface ISelectOption<T> {
   label: string;
 }
 
+type TPlacement = "bottom" | "top";
+
 interface ISelectProps<T> {
   value: T;
   options: ISelectOption<T>[];
@@ -24,7 +26,7 @@ interface ISelectProps<T> {
   disabled?: boolean;
   className?: string;
   menuClassName?: string | undefined;
-  placement?: "bottom" | "top";
+  placement?: TPlacement;
 }
 
 export const Select = <T extends string | number>({
@@ -37,23 +39,26 @@ export const Select = <T extends string | number>({
   menuClassName,
   placement = "bottom",
 }: ISelectProps<T>) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [previousPlacement, setPreviousPlacement] = useState(placement);
+  const [openPlacement, setOpenPlacement] = useState<TPlacement | null>(null);
   const selectRef = useRef<HTMLDivElement>(null);
+  const isOpen = openPlacement === placement;
   const selectedOption = options.find((option) => option.id === value);
 
-  if (placement !== previousPlacement) {
-    setPreviousPlacement(placement);
-    setIsOpen(false);
+  if (openPlacement !== null && openPlacement !== placement) {
+    // Keep the menu closed when the placement switches back.
+    setOpenPlacement(null);
   }
 
-  const closeMenu = () => setIsOpen(false);
+  const closeMenu = () => setOpenPlacement(null);
 
   useOutsideClick(closeMenu, selectRef, isOpen);
   useEscapeKey(closeMenu, isOpen);
 
-  const toggle = () => {
-    if (!disabled) setIsOpen((open) => !open);
+  const toggleMenu = () => {
+    if (disabled) return;
+    setOpenPlacement((currentPlacement) =>
+      currentPlacement === placement ? null : placement,
+    );
   };
 
   const handleSelect = (optionId: T) => {
@@ -67,27 +72,31 @@ export const Select = <T extends string | number>({
       ref={selectRef}
       className={clsx(s.root, placement === "top" && s.openUp, className)}
     >
-      {renderTrigger({ selectedOption, isOpen, disabled, toggle })}
+      {renderTrigger({ selectedOption, isOpen, disabled, toggle: toggleMenu })}
       <ul
         key={placement}
         className={clsx(s.options, isOpen && s.open, menuClassName)}
         role="listbox"
         inert={!isOpen}
       >
-        {options.map(({ id, label }) => (
-          <li key={id}>
-            <button
-              type="button"
-              role="option"
-              aria-selected={id === value}
-              disabled={disabled}
-              className={clsx(s.option, id === value && s.selected)}
-              onClick={() => handleSelect(id)}
-            >
-              {label}
-            </button>
-          </li>
-        ))}
+        {options.map(({ id, label }) => {
+          const isSelected = id === value;
+
+          return (
+            <li key={id}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                disabled={disabled}
+                className={clsx(s.option, isSelected && s.selected)}
+                onClick={() => handleSelect(id)}
+              >
+                {label}
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

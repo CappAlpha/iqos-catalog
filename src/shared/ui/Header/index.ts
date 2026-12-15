@@ -1,1 +1,3 @@
-export * from "./ui/Header";
+export { Header } from "./ui/Header";
+
+export type { IHeaderLinkItem } from "./ui/Header";

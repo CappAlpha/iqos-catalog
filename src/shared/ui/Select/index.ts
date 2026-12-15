@@ -1,1 +1,3 @@
-export * from "./Select";
+export { Select } from "./Select";
+
+export type { ISelectOption } from "./Select";

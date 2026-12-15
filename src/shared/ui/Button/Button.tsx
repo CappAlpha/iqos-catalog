@@ -1,20 +1,20 @@
 import clsx from "clsx";
-import { type ReactNode } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 
 import { TransitionNavLink } from "../TransitionNavLink";
 
 import s from "./Button.module.scss";
 
+type TButtonMouseHandler = (
+  event?: ReactMouseEvent<HTMLButtonElement> | MouseEvent,
+) => void;
+
 interface IButtonProps {
   "aria-label"?: string;
   color?: "transparent" | "outline" | "error";
   noPadding?: boolean;
-  onClick?:
-    | ((event?: React.MouseEvent<HTMLButtonElement> | MouseEvent) => void)
-    | undefined;
-  onMouseDown?: (
-    event?: React.MouseEvent<HTMLButtonElement> | MouseEvent,
-  ) => void;
+  onClick?: TButtonMouseHandler | undefined;
+  onMouseDown?: TButtonMouseHandler;
   children?: ReactNode;
   className?: string;
   disabled?: boolean;
@@ -27,7 +27,7 @@ interface IButtonProps {
 export const Button = ({
   "aria-label": ariaLabel,
   color,
-  noPadding = false,
+  noPadding,
   onClick,
   onMouseDown,
   children,
@@ -36,9 +36,9 @@ export const Button = ({
   loading,
   href,
   to,
-  targetBlank = false,
+  targetBlank,
 }: IButtonProps) => {
-  const styles = clsx(
+  const rootClassName = clsx(
     s.root,
     color && s[`color_${color}`],
     noPadding && s.noPadding,
@@ -51,7 +51,7 @@ export const Button = ({
     return (
       <a
         aria-label={ariaLabel}
-        className={styles}
+        className={rootClassName}
         href={href}
         target={targetBlank ? "_blank" : undefined}
         rel={targetBlank ? "noopener noreferrer" : undefined}
@@ -63,7 +63,11 @@ export const Button = ({
 
   if (to) {
     return (
-      <TransitionNavLink aria-label={ariaLabel} className={styles} to={to}>
+      <TransitionNavLink
+        aria-label={ariaLabel}
+        className={rootClassName}
+        to={to}
+      >
         {children}
       </TransitionNavLink>
     );
@@ -72,7 +76,7 @@ export const Button = ({
   return (
     <button
       aria-label={ariaLabel}
-      className={styles}
+      className={rootClassName}
       onClick={onClick}
       onMouseDown={onMouseDown}
       disabled={disabled || loading}

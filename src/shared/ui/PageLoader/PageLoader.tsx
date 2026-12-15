@@ -13,7 +13,7 @@ export const PageLoader = ({
 }: Readonly<IPageLoaderProps>) => {
   return (
     <div className={clsx(s.root, hasOverlay && s.overlay, className)}>
-      <div className={s.loader} />
+      <div className={s.spinner} />
     </div>
   );
 };

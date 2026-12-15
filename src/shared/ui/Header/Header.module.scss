@@ -46,26 +46,22 @@
   @include hoverDevice {
     fill: var(--accent-color);
 
-    svg {
-      &:first-child {
-        border-color: var(--accent-color);
-      }
+    svg:first-child {
+      border-color: var(--accent-color);
     }
   }
 
-  svg {
-    &:first-child {
-      width: 76px;
-      min-width: 76px;
-      height: 24px;
-      margin-top: 2px;
-      padding-right: 5px;
-      border-right: 1px solid var(--gray-border);
-    }
+  svg:first-child {
+    width: 76px;
+    min-width: 76px;
+    height: 24px;
+    margin-top: 2px;
+    padding-right: 5px;
+    border-right: 1px solid var(--gray-border);
+  }
 
-    &:last-child {
-      padding-left: 5px;
-    }
+  svg:last-child {
+    padding-left: 5px;
   }
 }
 
@@ -85,8 +81,7 @@
   }
 }
 
-.navLink,
-.cartLink {
+.navLink {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -168,7 +163,6 @@
   height: 8px;
   flex: 0 0 8px;
   border-radius: 50%;
-  background: var(--gray);
   background: var(--additional-red);
 }
 
@@ -213,7 +207,6 @@
   @include breakpoint(mobile-m) {
     top: auto;
     bottom: calc(100% + 8px);
-    left: 50%;
     max-width: min(280px, calc(100vw - 24px));
     transform: translate(calc(-50% + var(--tooltip-shift-x, 0px)), 4px);
   }
@@ -224,13 +217,6 @@
   opacity: 1;
   visibility: visible;
   transform: translate(-50%, 0);
-
-  @include breakpoint(mobile-m) {
-    .tooltipVisible .tooltip,
-    .disabledLinkWrap button:focus-visible ~ .tooltip {
-      transform: translate(calc(-50% + var(--tooltip-shift-x, 0px)), 0);
-    }
-  }
 }
 
 @keyframes jelloHorizontal {

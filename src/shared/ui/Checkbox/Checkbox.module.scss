@@ -48,16 +48,16 @@
 .input:checked + .box {
   background: var(--accent-color);
   border-color: var(--accent-color);
-}
 
-.input:checked + .box::after {
-  content: "";
-  width: 9px;
-  height: 5px;
-  border-left: 2px solid var(--white);
-  border-bottom: 2px solid var(--white);
-  transform: rotate(-45deg);
-  margin-top: -1px;
+  &::after {
+    content: "";
+    width: 9px;
+    height: 5px;
+    border-left: 2px solid var(--white);
+    border-bottom: 2px solid var(--white);
+    transform: rotate(-45deg);
+    margin-top: -1px;
+  }
 }
 
 .disabled {
