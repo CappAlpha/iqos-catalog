@@ -25,25 +25,25 @@ export const ProductVariants = ({
     return null;
   }
 
+  if (type === "color") {
+    return (
+      <VariantsColors
+        variants={variants}
+        selectedIdx={selectedIdx}
+        isPending={isPending}
+        onSelect={onSelect}
+        onExpand={onExpand}
+        forceShowAll={forceShowAllColors}
+      />
+    );
+  }
+
   return (
-    <>
-      {type === "color" ? (
-        <VariantsColors
-          variants={variants}
-          selectedIdx={selectedIdx}
-          isPending={isPending}
-          onSelect={onSelect}
-          onExpand={onExpand}
-          forceShowAll={forceShowAllColors}
-        />
-      ) : (
-        <VariantsSizes
-          variants={variants}
-          selectedIdx={selectedIdx}
-          isPending={isPending}
-          onSelect={onSelect}
-        />
-      )}
-    </>
+    <VariantsSizes
+      variants={variants}
+      selectedIdx={selectedIdx}
+      isPending={isPending}
+      onSelect={onSelect}
+    />
   );
 };

@@ -4,13 +4,12 @@ import { catalogM } from "../../model/catalogM";
 import { FilterSection } from "./FilterSection";
 
 interface IProps {
-  className?: string;
   selectedCategoryIds: ReadonlySet<string>;
   onCategoryToggle: (id: string) => void;
 }
 
 export const FiltersGroup = observer(
-  ({ className, selectedCategoryIds, onCategoryToggle }: IProps) => {
+  ({ selectedCategoryIds, onCategoryToggle }: IProps) => {
     const { categoryFilters } = catalogM;
 
     return (
@@ -21,7 +20,6 @@ export const FiltersGroup = observer(
           return (
             <FilterSection
               key={group.key}
-              className={className}
               group={group}
               selectedCategoryIds={selectedCategoryIds}
               onCategoryToggle={onCategoryToggle}

@@ -18,24 +18,17 @@ interface IFetchParams {
 
 const LOG_PREFIX = "[CATALOG_FEED]";
 
-const isAbortError = (error: unknown): boolean =>
-  axios.isCancel(error) ||
-  (error instanceof Error && error.name === "AbortError");
-
-const throwAbortException = (): never => {
-  throw new DOMException("Aborted", "AbortError");
-};
-
 async function executeRequest(
   url: string,
-  signal?: AbortSignal,
-  timeout?: number,
-  logger: IAppLogger = logsM,
+  signal: AbortSignal | undefined,
+  timeout: number,
+  logger: IAppLogger,
 ): Promise<string> {
   const startTime = Date.now();
 
   const requestConfig: AxiosRequestConfig = {
     responseType: "text",
+    timeout,
     headers: {
       Accept: "application/xml, text/xml, */*",
     },
@@ -43,10 +36,6 @@ async function executeRequest(
 
   if (signal !== undefined) {
     requestConfig.signal = signal;
-  }
-
-  if (timeout !== undefined) {
-    requestConfig.timeout = timeout;
   }
 
   const { data } = await axios.get<string>(url, requestConfig);
@@ -68,9 +57,13 @@ async function executeRequest(
   return data;
 }
 
-const throwIfAborted = (error: unknown, signal?: AbortSignal): void => {
-  if (isAbortError(error) || signal?.aborted) {
-    throwAbortException();
+const throwIfAborted = (
+  error: unknown,
+  signal: AbortSignal | undefined,
+): void => {
+  const isAbortError = error instanceof Error && error.name === "AbortError";
+  if (axios.isCancel(error) || isAbortError || signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
   }
 };
 
@@ -78,7 +71,7 @@ const loadFeed = async (
   url: string,
   signal: AbortSignal | undefined,
   timeout: number,
-  logger: IAppLogger = logsM,
+  logger: IAppLogger,
 ): Promise<TFeedResult> => {
   const xmlData = await executeRequest(url, signal, timeout, logger);
   const result = parseXmlCatalog(xmlData, logger);
@@ -93,7 +86,7 @@ const loadFeed = async (
 const notifyFallback = (
   feedUrl: string,
   error: unknown,
-  logger: IAppLogger = logsM,
+  logger: IAppLogger,
 ): void => {
   const errorMsg = error instanceof Error ? error.message : String(error);
   logger.warn(
@@ -124,23 +117,21 @@ export async function fetchCatalog({
   } catch (error: unknown) {
     throwIfAborted(error, signal);
     notifyFallback(feedUrl, error, logger);
+  }
 
-    try {
-      logger.info(
-        `${LOG_PREFIX} Запрос резервного фида: ${RESERVE_FEED_URL}...`,
-      );
+  try {
+    logger.info(`${LOG_PREFIX} Запрос резервного фида: ${RESERVE_FEED_URL}...`);
 
-      const result = await loadFeed(RESERVE_FEED_URL, signal, timeout, logger);
-      return { ...result, source: "reserve", fetchedAt: Date.now() };
-    } catch (reserveError: unknown) {
-      throwIfAborted(reserveError, signal);
+    const result = await loadFeed(RESERVE_FEED_URL, signal, timeout, logger);
+    return { ...result, source: "reserve", fetchedAt: Date.now() };
+  } catch (error: unknown) {
+    throwIfAborted(error, signal);
 
-      logger.error(
-        `${LOG_PREFIX} Ошибка: не удалось загрузить резервный каталог (${RESERVE_FEED_URL})`,
-        reserveError,
-      );
+    logger.error(
+      `${LOG_PREFIX} Ошибка: не удалось загрузить резервный каталог (${RESERVE_FEED_URL})`,
+      error,
+    );
 
-      throw formatError(reserveError, timeout, "Не удалось загрузить каталог");
-    }
+    throw formatError(error, timeout, "Не удалось загрузить каталог");
   }
 }

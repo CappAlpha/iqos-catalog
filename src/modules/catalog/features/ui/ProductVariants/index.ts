@@ -1,1 +1,1 @@
-export * from "./ProductVariants";
+export { ProductVariants } from "./ProductVariants";

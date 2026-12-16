@@ -10,7 +10,6 @@ import type { IFilterGroup } from "../../model/types";
 import s from "./FiltersGroup.module.scss";
 
 interface IProps {
-  className?: string | undefined;
   group: IFilterGroup;
   selectedCategoryIds: ReadonlySet<string>;
   onCategoryToggle: (id: string) => void;
@@ -19,7 +18,7 @@ interface IProps {
 const VISIBLE_CATEGORIES_COUNT = 5;
 
 export const FilterSection = observer(
-  ({ className, group, selectedCategoryIds, onCategoryToggle }: IProps) => {
+  ({ group, selectedCategoryIds, onCategoryToggle }: IProps) => {
     const [isExpanded, setIsExpanded] = useState(false);
     const { title, categories } = group;
     const hasMore = categories.length > VISIBLE_CATEGORIES_COUNT;
@@ -33,7 +32,7 @@ export const FilterSection = observer(
     ));
 
     return (
-      <div className={clsx(s.root, className)}>
+      <div>
         <h4 className={s.title}>
           <b>{title}</b>
         </h4>

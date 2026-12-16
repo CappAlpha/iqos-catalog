@@ -1,1 +1,1 @@
-export * from "./VariantColors";
+export { VariantsColors } from "./VariantColors";

@@ -1,1 +1,1 @@
-export * from "./FiltersGroup";
+export { FiltersGroup } from "./FiltersGroup";

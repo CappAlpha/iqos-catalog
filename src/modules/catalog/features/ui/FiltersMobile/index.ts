@@ -1,1 +1,1 @@
-export * from "./FiltersMobile";
+export { FiltersMobile } from "./FiltersMobile";

@@ -1,1 +1,1 @@
-export * from "./VariantSizes";
+export { VariantsSizes } from "./VariantSizes";

@@ -25,7 +25,7 @@ export const FiltersDesktop = observer(() => {
 
       <div className={s.body}>
         {isLoading ? (
-          <FiltersDesktopSkeleton arrays={3} count={5} />
+          <FiltersDesktopSkeleton groupCount={3} categoriesPerGroup={5} />
         ) : (
           <FiltersGroup
             selectedCategoryIds={selectedCategoryIds}

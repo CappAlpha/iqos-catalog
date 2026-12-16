@@ -20,10 +20,6 @@
   }
 }
 
-.disable {
-  pointer-events: none;
-}
-
 .imgWrap {
   position: relative;
   overflow-anchor: none;
@@ -75,7 +71,6 @@
 }
 
 .textWrap,
-.variants,
 .bottom {
   padding-inline: var(--product-content-padding);
 }

@@ -1,1 +1,1 @@
-export * from "./AddCartButton";
+export { AddCartButton } from "./AddCartButton";

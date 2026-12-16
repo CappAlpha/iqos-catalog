@@ -5,25 +5,16 @@ import { queryClient } from "mobx-tanstack-query/preset";
 import { cartM } from "@/modules/cart/features/model/cartM";
 
 import { fetchCatalog } from "../api/fetchCatalog";
-import { getComparator } from "../lib/comparators";
 import {
-  CATALOG_DEFAULT,
-  CATALOG_QUERY_KEY,
-  UNCAT_ID,
-  GROUP_KEYWORDS,
-  GROUP_TITLES,
-  BLOCK_REGEX,
-  CLEAN_NAME_REGEX,
-  SIZE_VARIANT_REGEX,
-} from "./constants";
-import type {
-  IFilterGroup,
-  TFilterGroupKey,
-  TMergedCategory,
-  TProduct,
-  IProductGroup,
-  TSortKey,
-} from "./types";
+  buildCategoryFilters,
+  buildChildrenMap,
+  collectCategoryIdsWithDescendants,
+  mergeCategoriesByTitle,
+} from "../lib/catalog-categories.util";
+import { getComparator } from "../lib/comparators";
+import { buildProductGroups } from "../lib/product-groups.util";
+import { CATALOG_DEFAULT, CATALOG_QUERY_KEY, UNCAT_ID } from "./constants";
+import type { IProductGroup, TSortKey } from "./types";
 
 const GRID_TRANSITION_MS = 400;
 
@@ -84,124 +75,25 @@ class CatalogM {
     return this.catalogQuery.data?.source === "reserve";
   }
 
-  get childrenMap(): Map<string, string[]> {
-    const childIdsByParent = new Map<string, string[]>();
-
-    for (const { id, parentId } of this.categories) {
-      if (!parentId) continue;
-
-      const childIds = childIdsByParent.get(parentId);
-      if (childIds) {
-        childIds.push(id);
-      } else {
-        childIdsByParent.set(parentId, [id]);
-      }
-    }
-
-    return childIdsByParent;
+  private get childrenMap() {
+    return buildChildrenMap(this.categories);
   }
 
-  get groupedCategories(): TMergedCategory[] {
-    const groups = Map.groupBy(this.categories, (cat) =>
-      cat.title.trim().toLowerCase(),
+  private get groupedCategories() {
+    return mergeCategoriesByTitle(this.categories);
+  }
+
+  get categoryFilters() {
+    return buildCategoryFilters(
+      this.categories,
+      this.groupedCategories,
+      this.childrenMap,
+      this.products,
     );
-
-    return Array.from(groups.values(), (cats) => ({
-      ...cats[0],
-      ids: cats.map((c) => c.id),
-    }));
   }
 
-  get groupIdsMap(): Map<TFilterGroupKey, Set<string>> {
-    const categoryIdsByGroup = new Map<TFilterGroupKey, Set<string>>();
-
-    for (const key of Object.keys(GROUP_KEYWORDS) as TFilterGroupKey[]) {
-      const keyword = GROUP_KEYWORDS[key].trim().toLocaleLowerCase();
-      const root = this.categories.find(
-        ({ title }) => title.trim().toLocaleLowerCase() === keyword,
-      );
-
-      const categoryIds = root
-        ? this.collectCategoryIdsWithDescendants([root.id])
-        : new Set<string>();
-      categoryIdsByGroup.set(key, categoryIds);
-    }
-
-    return categoryIdsByGroup;
-  }
-
-  get categoryFilters(): IFilterGroup[] {
-    const groupedCategories = this.groupedCategories;
-    const mergedIdByCategoryId = new Map<string, string>();
-    for (const { id: mergedId, ids } of groupedCategories) {
-      for (const categoryId of ids) {
-        mergedIdByCategoryId.set(categoryId, mergedId);
-      }
-    }
-
-    const productCountByMergedId = new Map<string, number>();
-    for (const { categoryId } of this.products) {
-      const mergedId = mergedIdByCategoryId.get(categoryId ?? UNCAT_ID);
-      if (!mergedId) continue;
-
-      const count = productCountByMergedId.get(mergedId) ?? 0;
-      productCountByMergedId.set(mergedId, count + 1);
-    }
-
-    const groupKeys = Object.keys(GROUP_KEYWORDS) as TFilterGroupKey[];
-
-    return groupKeys.map((key) => {
-      const groupIds = this.groupIdsMap.get(key) ?? new Set();
-
-      const categories = groupedCategories.flatMap(({ id, title, ids }) => {
-        const count = productCountByMergedId.get(id) ?? 0;
-        if (
-          count === 0 ||
-          !ids.some((categoryId) => groupIds.has(categoryId))
-        ) {
-          return [];
-        }
-        return [{ id, title, count }];
-      });
-
-      return {
-        key,
-        title: GROUP_TITLES[key],
-        categories,
-      };
-    });
-  }
-
-  get baseProductGroups(): IProductGroup[] {
-    const parsedProducts = this.products.map((product) => ({
-      ...product,
-      meta: this.parseProductData(product),
-    }));
-
-    const groups = Map.groupBy(parsedProducts, (item) => item.meta.groupId);
-
-    return Array.from(groups.values(), (items) => {
-      const { baseName, type } = items[0].meta;
-
-      const sortedItems =
-        type === "size"
-          ? items.toSorted((a, b) => (a.price ?? 0) - (b.price ?? 0))
-          : items;
-
-      const variants = sortedItems.map(({ meta, ...product }, i) => ({
-        ...product,
-        variantLabel: meta.variantLabel,
-        originalId: product.id,
-        id: `${product.id}_${i}`,
-      }));
-
-      return {
-        id: items[0].id,
-        baseName,
-        type,
-        variants,
-      };
-    });
+  private get baseProductGroups() {
+    return buildProductGroups(this.products);
   }
 
   get filteredProductGroups(): IProductGroup[] {
@@ -211,8 +103,10 @@ class CatalogM {
       ids.some((id) => this.selectedCategoryIds.has(id)) ? ids : [],
     );
 
-    const allowedCategoryIds =
-      this.collectCategoryIdsWithDescendants(matchingCategoryIds);
+    const allowedCategoryIds = collectCategoryIdsWithDescendants(
+      matchingCategoryIds,
+      this.childrenMap,
+    );
 
     return this.baseProductGroups.flatMap((group) => {
       const variants = group.variants.filter(({ categoryId }) =>
@@ -287,46 +181,6 @@ class CatalogM {
       .join(",");
   }
 
-  private collectCategoryIdsWithDescendants(rootIds: string[]): Set<string> {
-    const categoryIds = new Set<string>();
-
-    const collect = (id: string) => {
-      if (categoryIds.has(id)) return;
-      categoryIds.add(id);
-
-      const children = this.childrenMap.get(id);
-      if (children) {
-        for (const childId of children) {
-          collect(childId);
-        }
-      }
-    };
-
-    for (const rootId of rootIds) {
-      collect(rootId);
-    }
-    return categoryIds;
-  }
-
-  private parseProductData({ id, name }: TProduct) {
-    if (SIZE_VARIANT_REGEX.test(name)) {
-      return {
-        type: "size" as const,
-        groupId: id,
-        variantLabel: BLOCK_REGEX.test(name) ? "Блок" : "Пачка",
-        baseName: name.replace(CLEAN_NAME_REGEX, "").trim(),
-      };
-    }
-
-    const [baseName, variantLabel = "Стандарт"] = name.split(/\s*,\s*/);
-    return {
-      type: "color" as const,
-      groupId: baseName,
-      variantLabel,
-      baseName,
-    };
-  }
-
   private startGridTransition() {
     this.isTransitioning = true;
     if (this.#transitionTimer) clearTimeout(this.#transitionTimer);
@@ -372,8 +226,7 @@ class CatalogM {
   };
 
   beginPendingCategorySelection = () => {
-    this.pendingCategoryIds.clear();
-    this.selectedCategoryIds.forEach((id) => this.pendingCategoryIds.add(id));
+    this.pendingCategoryIds.replace(this.selectedCategoryIds);
   };
 
   togglePendingCategory = (id: string) => {
@@ -389,10 +242,7 @@ class CatalogM {
       !haveSameCategoryIds(this.selectedCategoryIds, this.pendingCategoryIds)
     ) {
       this.startGridTransition();
-      this.selectedCategoryIds.clear();
-      for (const id of this.pendingCategoryIds) {
-        this.selectedCategoryIds.add(id);
-      }
+      this.selectedCategoryIds.replace(this.pendingCategoryIds);
       this.page = CATALOG_DEFAULT.page;
     }
 

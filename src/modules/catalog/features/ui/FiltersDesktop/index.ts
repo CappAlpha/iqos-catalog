@@ -1,1 +1,1 @@
-export * from "./FiltersDesktop";
+export { FiltersDesktop } from "./FiltersDesktop";

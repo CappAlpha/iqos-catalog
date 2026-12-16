@@ -17,9 +17,8 @@ export type TCategory = {
   parentId: string | null;
 };
 
-export type TMergedCategory = TCategory & {
+export type TMergedCategory = Pick<TCategory, "id" | "title"> & {
   ids: string[];
-  isAll?: boolean;
 };
 
 export type TProduct = {

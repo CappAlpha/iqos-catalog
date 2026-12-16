@@ -25,11 +25,9 @@ export const ProductCard = observer(
 
     const { selectedIdx, isPending, handleSelect } = useVariantTransition();
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
-
     const selectedProduct = variants[selectedIdx];
     const { price, pictureUrl, categoryTitle } = selectedProduct;
-    const isImageFallback = !pictureUrl || failedImageUrl === pictureUrl;
+    const showSelectedColor = type === "color" && variants.length > 1;
 
     const onClose = (e?: MouseEvent | PointerEvent | KeyboardEvent) => {
       if ((e?.target as Element)?.closest(".toast-root")) {
@@ -49,7 +47,6 @@ export const ProductCard = observer(
           <div className={s.imgWrap}>
             {isPending && <div className={s.imgWrapSkeleton} />}
             <ProductImage
-              key={pictureUrl}
               src={pictureUrl}
               alt={baseName}
               type={type}
@@ -57,22 +54,20 @@ export const ProductCard = observer(
               className={s.img}
               placeholderClassName={s.placeholder}
               loading={loading}
-              isFallback={isImageFallback}
-              onError={() => setFailedImageUrl(pictureUrl)}
+              fallbackNotice={
+                <p className={s.imageDisclaimer}>
+                  Изображение не загрузилось <br />
+                  Отображается пример товара
+                </p>
+              }
             />
-            {isImageFallback && (
-              <p className={s.imageDisclaimer}>
-                Изображение не загрузилось <br />
-                Отображается пример товара
-              </p>
-            )}
           </div>
 
           <div className={s.textWrap}>
             <h5 className={s.title}>
               <b>{baseName}</b>
             </h5>
-            {type === "color" && variants.length > 1 && (
+            {showSelectedColor && (
               <h6 className={s.selectedColorName}>
                 <span className={clsx(isPending && s.selectedSkeleton)} />
                 {selectedProduct.variantLabel}

@@ -12,10 +12,9 @@ import { isNavigationPending } from "@/shared/lib/navigationInstrumentation";
 
 import {
   applyCatalogSearchParams,
-  getCleanCatsParam,
+  updateCatalogSearchParams,
 } from "../lib/catalogPage";
 import { catalogM } from "../model/catalogM";
-import { CATALOG_DEFAULT } from "../model/constants";
 
 export const useCatalogUrlSync = () => {
   const { state: navigationState } = useNavigation();
@@ -32,14 +31,21 @@ export const useCatalogUrlSync = () => {
 
     return reaction(
       () => ({
-        catsStr: catalogM.selectedCategoriesQuery,
+        categoryIds: catalogM.selectedCategoriesQuery,
         sort: catalogM.sort,
         page: catalogM.page,
         isSuccess: catalogM.catalogQuery.isSuccess,
         totalPages: catalogM.totalPages,
         navigationPending: isNavigationPending(),
       }),
-      ({ catsStr, sort, page, isSuccess, totalPages, navigationPending }) => {
+      ({
+        categoryIds,
+        sort,
+        page,
+        isSuccess,
+        totalPages,
+        navigationPending,
+      }) => {
         if (
           !isSuccess ||
           navigationPending ||
@@ -53,24 +59,13 @@ export const useCatalogUrlSync = () => {
           return;
         }
 
-        const nextParams = new URLSearchParams(window.location.search);
-        const currentParams = nextParams.toString();
-        const updates = {
-          cat: getCleanCatsParam(catsStr),
-          sort: sort === CATALOG_DEFAULT.sort ? null : sort,
-          page: page > CATALOG_DEFAULT.page ? String(page) : null,
-        };
-
-        for (const [key, value] of Object.entries(updates)) {
-          if (nextParams.get(key) === value) continue;
-          if (value === null) {
-            nextParams.delete(key);
-          } else {
-            nextParams.set(key, value);
-          }
-        }
-
-        if (nextParams.toString() !== currentParams) {
+        const nextParams = updateCatalogSearchParams(
+          window.location.search,
+          categoryIds,
+          sort,
+          page,
+        );
+        if (nextParams) {
           setSearchParams(nextParams, { replace: true });
         }
       },

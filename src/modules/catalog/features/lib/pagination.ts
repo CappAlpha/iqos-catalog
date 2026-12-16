@@ -20,24 +20,23 @@ export const buildPagination = (
   if (total <= 7) return range(1, total).map(toPage);
 
   const siblings = 1;
+  const edgePageCount = 3 + 2 * siblings;
   const showLeftDots = current > 2 + siblings;
   const showRightDots = current < total - (1 + siblings);
 
   if (!showLeftDots && showRightDots) {
-    const leftItemCount = 3 + 2 * siblings;
     return [
-      ...range(1, leftItemCount).map(toPage),
+      ...range(1, edgePageCount).map(toPage),
       toDots("right"),
       toPage(total),
     ];
   }
 
   if (showLeftDots && !showRightDots) {
-    const rightItemCount = 3 + 2 * siblings;
     return [
       toPage(1),
       toDots("left"),
-      ...range(total - rightItemCount + 1, total).map(toPage),
+      ...range(total - edgePageCount + 1, total).map(toPage),
     ];
   }
 

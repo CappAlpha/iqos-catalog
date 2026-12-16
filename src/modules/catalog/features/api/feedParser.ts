@@ -39,7 +39,7 @@ const getAvailable = (offer: Element): boolean | null => {
 const logInvalidProduct = (
   issues: string[],
   offer: Element,
-  logger: IAppLogger = logsM,
+  logger: IAppLogger,
 ): void => {
   const id = getAttr(offer, "id") ?? "без ID";
   const name = getChildText(offer, "name") ?? "без названия";
@@ -59,32 +59,9 @@ const decodeHtml = (html: string): string => {
   return decodeTextarea.value;
 };
 
-export const parseXmlCatalog = (
-  xmlText: string,
-  logger: IAppLogger = logsM,
-): TFeedResult => {
-  const doc = new DOMParser().parseFromString(xmlText, "application/xml");
-
-  if (doc.querySelector("parsererror")) {
-    logger.error("[FEED] Некорректный XML (ошибка парсинга).");
-    throw new Error("Некорректный XML (ошибка парсинга).");
-  }
-
-  const shop = doc.querySelector("shop");
-  const offerElements = doc.querySelectorAll(SELECTORS.offers);
-
-  if (!shop?.querySelector("offers")) {
-    logger.error("[FEED] В XML отсутствует обязательная секция offers.");
-    throw new Error("В XML отсутствует обязательная секция offers.");
-  }
-
-  if (offerElements.length === 0) {
-    logger.error("[FEED] В XML отсутствуют товары.");
-    throw new Error("В XML отсутствуют товары.");
-  }
-
+function parseCategories(doc: Document) {
   const categories: TCategory[] = [];
-  const catTitleById = new Map<string, string>();
+  const categoryTitles = new Map<string, string>();
 
   for (const category of doc.querySelectorAll(SELECTORS.categories)) {
     const id = getAttr(category, "id");
@@ -97,11 +74,19 @@ export const parseXmlCatalog = (
       title,
       parentId: getAttr(category, "parentId"),
     });
-    catTitleById.set(id, title);
+    categoryTitles.set(id, title);
   }
 
+  return { categories, categoryTitles };
+}
+
+function parseOffers(
+  offerElements: Iterable<Element>,
+  categoryTitles: ReadonlyMap<string, string>,
+  logger: IAppLogger,
+) {
   const products: TProduct[] = [];
-  let hasNoCategory = false;
+  let hasUncategorizedProducts = false;
 
   for (const offer of offerElements) {
     const id = getAttr(offer, "id");
@@ -123,16 +108,11 @@ export const parseXmlCatalog = (
       continue;
     }
 
-    let categoryId = getChildText(offer, "categoryId");
-    let categoryTitle: string | null;
-
-    if (categoryId) {
-      categoryTitle = catTitleById.get(categoryId) ?? null;
-    } else {
-      hasNoCategory = true;
-      categoryId = UNCAT_ID;
-      categoryTitle = UNCAT_TITLE;
-    }
+    const categoryId = getChildText(offer, "categoryId");
+    const categoryTitle = categoryId
+      ? (categoryTitles.get(categoryId) ?? null)
+      : UNCAT_TITLE;
+    if (!categoryId) hasUncategorizedProducts = true;
 
     products.push({
       id,
@@ -141,20 +121,53 @@ export const parseXmlCatalog = (
       description: decodeHtml(getChildText(offer, "description") ?? ""),
       price,
       currencyId: getChildText(offer, "currencyId"),
-      categoryId,
+      categoryId: categoryId ?? UNCAT_ID,
       categoryTitle,
       pictureUrl: getChildText(offer, "picture"),
       url: getChildText(offer, "url"),
     });
   }
 
-  if (hasNoCategory && !catTitleById.has(UNCAT_ID)) {
-    categories.push({ id: UNCAT_ID, title: UNCAT_TITLE, parentId: null });
+  return { products, hasUncategorizedProducts };
+}
+
+export const parseXmlCatalog = (
+  xmlText: string,
+  logger: IAppLogger = logsM,
+): TFeedResult => {
+  const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+
+  if (doc.querySelector("parsererror")) {
+    logger.error("[FEED] Некорректный XML (ошибка парсинга).");
+    throw new Error("Некорректный XML (ошибка парсинга).");
   }
+
+  const shop = doc.querySelector("shop");
+  if (!shop?.querySelector("offers")) {
+    logger.error("[FEED] В XML отсутствует обязательная секция offers.");
+    throw new Error("В XML отсутствует обязательная секция offers.");
+  }
+
+  const offerElements = doc.querySelectorAll(SELECTORS.offers);
+  if (offerElements.length === 0) {
+    logger.error("[FEED] В XML отсутствуют товары.");
+    throw new Error("В XML отсутствуют товары.");
+  }
+
+  const { categories, categoryTitles } = parseCategories(doc);
+  const { products, hasUncategorizedProducts } = parseOffers(
+    offerElements,
+    categoryTitles,
+    logger,
+  );
 
   if (products.length === 0) {
     logger.error("[FEED] В XML не найдено ни одного корректного товара.");
     throw new Error("В XML не найдено ни одного корректного товара.");
+  }
+
+  if (hasUncategorizedProducts && !categoryTitles.has(UNCAT_ID)) {
+    categories.push({ id: UNCAT_ID, title: UNCAT_TITLE, parentId: null });
   }
 
   return { categories, products };

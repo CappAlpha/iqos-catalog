@@ -1,1 +1,1 @@
-export * from "./CatalogGrid";
+export { CatalogGrid } from "./CatalogGrid";

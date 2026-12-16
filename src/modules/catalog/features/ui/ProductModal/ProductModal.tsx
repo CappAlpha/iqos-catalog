@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { observer } from "mobx-react-lite";
-import { useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 
 import { cartM } from "@/modules/cart/features/model/cartM";
 import { useEscapeKey } from "@/shared/hooks/useEscapeKey";
@@ -44,11 +44,11 @@ export const ProductModal = observer(
     } = selectedProduct;
     const hasVariants = variants.length > 1;
     const isAvailable = cartM.isProductAvailable(selectedProduct);
+    const showDetails = hasVariants || Boolean(description);
+    const isVariantLabelLoading = type === "color" && isPending;
 
     const titleId = useId();
     const modalRef = useRef<HTMLDivElement>(null);
-    const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
-    const isImageFallback = !pictureUrl || failedImageUrl === pictureUrl;
 
     useScrollBlock(true);
     useOutsideClick(onClose, modalRef);
@@ -84,7 +84,6 @@ export const ProductModal = observer(
               <div className={s.imageBlock}>
                 <div className={s.imageFrame}>
                   <ProductImage
-                    key={pictureUrl}
                     src={pictureUrl}
                     alt={name}
                     type={type}
@@ -92,19 +91,17 @@ export const ProductModal = observer(
                     className={s.img}
                     placeholderClassName={s.placeholder}
                     loading="eager"
-                    isFallback={isImageFallback}
-                    onError={() => setFailedImageUrl(pictureUrl)}
+                    fallbackNotice={
+                      <p className={s.imageDisclaimer}>
+                        Изображение недоступно. Показан пример товара.
+                      </p>
+                    }
                   />
-                  {isImageFallback && (
-                    <p className={s.imageDisclaimer}>
-                      Изображение недоступно. Показан пример товара.
-                    </p>
-                  )}
                   {isPending && <div className={s.imgSkeleton} />}
                 </div>
               </div>
 
-              {(hasVariants || description) && (
+              {showDetails && (
                 <div className={s.details}>
                   {hasVariants && (
                     <div className={s.variants}>
@@ -114,7 +111,7 @@ export const ProductModal = observer(
                           <b
                             className={clsx(
                               s.variantValue,
-                              type === "color" && isPending && s.textSkeleton,
+                              isVariantLabelLoading && s.textSkeleton,
                             )}
                           >
                             {variantLabel}
