@@ -1,8 +1,8 @@
 node_modules
 dist
 *.local
-android/
-ios/
+frontend/android/
+frontend/ios/
 coverage
 .git
 .env

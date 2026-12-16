@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: capacitorBuild ? "./" : "/iqos-catalog/",
+    envDir: path.resolve(import.meta.dirname, ".."),
     plugins: [
       react({ compiler: true }),
       svgr(),

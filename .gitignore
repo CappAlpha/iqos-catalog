@@ -17,6 +17,10 @@ bundle-stats.html
 bundle-stats-capacitor.html
 openspec
 
+# Local native build files from before the workspace move
+/android/
+/ios/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -46,13 +46,13 @@ jobs:
 
       # Fix 404 error on page update
       - name: Create 404 fallback for SPA routing
-        run: cp dist/index.html dist/404.html
+        run: cp frontend/dist/index.html frontend/dist/404.html
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v7
         with:
           name: dist-files
-          path: ./dist
+          path: ./frontend/dist
 
   deploy:
     runs-on: ubuntu-latest
@@ -95,10 +95,10 @@ jobs:
           java-version: "21"
           cache: "gradle"
           cache-dependency-path: |
-            android/*.gradle
-            android/app/*.gradle
-            android/gradle.properties
-            android/gradle/wrapper/gradle-wrapper.properties
+            frontend/android/*.gradle
+            frontend/android/app/*.gradle
+            frontend/android/gradle.properties
+            frontend/android/gradle/wrapper/gradle-wrapper.properties
             pnpm-lock.yaml
 
       - name: Set up Android SDK Platform 37
@@ -116,18 +116,17 @@ jobs:
           VITE_GITHUB_REPO: ${{ vars.VITE_GITHUB_REPO }}
 
       - name: Make gradlew executable
-        run: chmod +x android/gradlew
+        run: chmod +x frontend/android/gradlew
 
       - name: Build Android APK
-        run: |
-          cd android
-          ./gradlew --init-script ci-maven-mirror.gradle assembleDebug -PVERSION_CODE=${{ github.run_number }} -PVERSION_NAME=1.0.${{ github.run_number }}
+        working-directory: frontend/android
+        run: ./gradlew --init-script ci-maven-mirror.gradle assembleDebug -PVERSION_CODE=${{ github.run_number }} -PVERSION_NAME=1.0.${{ github.run_number }}
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v7
         with:
           name: app-debug.apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
   publish-apk:

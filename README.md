@@ -21,22 +21,24 @@
 
 Необходима установленная версия `node.js 24` и пакетный менеджер `pnpm` (версия закреплена полем `packageManager` в `package.json`).
 
+Клиентский пакет `iqos-frontend` расположен в `frontend/`. Корневой pnpm workspace использует один lock-файл и делегирует клиенту команды запуска, тестов и сборки. Версия клиента до переноса доступна в коммите `2426ccdcad0fea49fb32aa51abe97135b4c9a5ee`.
+
 **1. Запуск веб-версии (локально):**
 
-- Установите зависимости: `pnpm install`
+- Установите зависимости из корня: `pnpm install --frozen-lockfile`
 - Для запуска в dev-режиме: `pnpm dev`
-- Для сборки проекта: `pnpm build`
+- Для сборки проекта: `pnpm build`. Результат находится в `frontend/dist/`.
 - **Готовую веб-версию (desktop, mobile) можно посмотреть по ссылке: `https://cappalpha.github.io/iqos-catalog/`**
 
 **2. Сборка debug APK для Android**
 
-Понадобятся JDK 21 и Android SDK Platform 37.0. Используйте готовый Android-проект из каталога `android/`. APK поддерживает Android 8.0 (API 26) и новее.
+Понадобятся JDK 21 и Android SDK Platform 37.0. Используйте готовый Android-проект из каталога `frontend/android/`. APK поддерживает Android 8.0 (API 26) и новее.
 
-1. Установите зависимости командой `pnpm install`.
+1. Установите зависимости из корня командой `pnpm install --frozen-lockfile`.
 2. Выполните `pnpm build:capacitor` из корня проекта. Команда соберёт веб-ресурсы и синхронизирует нативный проект.
-3. Перейдите в `android/` и выполните `./gradlew assembleDebug` на Linux или macOS. В PowerShell на Windows используйте `.\gradlew.bat assembleDebug`.
+3. Перейдите в `frontend/android/` и выполните `bash ./gradlew assembleDebug` на Linux или macOS. В PowerShell на Windows используйте `.\gradlew.bat assembleDebug`.
 
-Готовый APK находится в `android/app/build/outputs/apk/debug/app-debug.apk`. Для запуска на устройстве или эмуляторе откройте проект из корня командой `pnpm exec cap open android` и запустите приложение в Android Studio.
+Готовый APK находится в `frontend/android/app/build/outputs/apk/debug/app-debug.apk`. Для запуска на устройстве или эмуляторе откройте проект из корня командой `pnpm --filter iqos-frontend exec cap open android` и запустите приложение в Android Studio.
 
 CI прикладывает `app-debug.apk` к GitHub Release `v1.0.<номер запуска>`.
 

@@ -6,15 +6,17 @@ Read [AGENTS.md](AGENTS.md) for project rules and package-manager requirements.
 
 Use Node.js 24. Inspect scripts and configuration before running checks and obtain any permissions required by the global rules.
 
+Run client commands from the workspace root. The root scripts delegate to the `iqos-frontend` package in `frontend/`. Install workspace dependencies with `pnpm install --frozen-lockfile` using the single root lockfile.
+
 - `pnpm dev` starts the Vite development server. Vite can load protected environment files.
-- `pnpm build` checks types with `tsc -b` and builds the web app into protected `dist/`. `pnpm build:capacitor` checks types, builds the app into `dist-capacitor/`, and runs Capacitor sync. Both build scripts can write TypeScript build metadata to `node_modules/.tmp`.
+- `pnpm build` checks types with `tsc -b` and builds the web app into protected `frontend/dist/`. `pnpm build:capacitor` checks types, builds the app into `frontend/dist-capacitor/`, and runs Capacitor sync. Both build scripts can write TypeScript build metadata to `frontend/node_modules/.tmp`.
 - `pnpm lint` writes ESLint's cache. `pnpm lint:fix` also applies fixes to files. Use `pnpm lint:all` for a full pass without cached results because type-aware rules can depend on other files.
-- `pnpm test` runs Vitest once. `pnpm test:watch` runs it in watch mode. Use `pnpm exec vitest run src/path/to/file.test.ts` for an individual test.
+- `pnpm test` runs Vitest once. `pnpm test:watch` runs it in watch mode. Use `pnpm --filter iqos-frontend exec vitest run src/path/to/file.test.ts` for an individual test.
 - `pnpm knip` reports unused code and dependencies.
-- `pnpm format` rewrites JavaScript, TypeScript, CSS, and SCSS files under `src/` with Prettier.
+- `pnpm format` rewrites JavaScript, TypeScript, CSS, and SCSS files under `frontend/src/` with Prettier.
 - The `prepare` script configures the pre-commit hook through `simple-git-hooks`. The hook runs `lint-staged`, which can modify staged files. Get explicit permission before installing dependencies or configuring hooks.
 
-Vitest uses [vitest.config.ts](vitest.config.ts) to run `src/**/*.test.ts` in Node with environment-file loading disabled and without the application's Vite plugins. Tests in `src/modules/<domain>/tests/` mirror that module's `features/` structure. Tests for shared code can live beside the code they cover.
+Vitest uses [frontend/vitest.config.ts](frontend/vitest.config.ts) to run `frontend/src/**/*.test.ts` in Node with environment-file loading disabled and without the application's Vite plugins. Tests in `frontend/src/modules/<domain>/tests/` mirror that module's `features/` structure. Tests for shared code can live beside the code they cover.
 
 ## CI & Publishing
 
@@ -36,22 +38,22 @@ The web and APK builds receive these optional build-time variables in CI from re
 - `VITE_FEED_URL`
 - `VITE_GITHUB_REPO`
 
-[The environment config](src/shared/config/env.ts) uses defaults for unset variables and empty strings. It uses other values as supplied, including whitespace and trailing slashes. The default feed URL appends `/mindbox_feed.xml` to `IQOS_ORIGIN`, so configure `VITE_IQOS_ORIGIN` without a trailing slash.
+[The environment config](frontend/src/shared/config/env.ts) uses defaults for unset variables and empty strings. It uses other values as supplied, including whitespace and trailing slashes. The default feed URL appends `/mindbox_feed.xml` to `IQOS_ORIGIN`, so configure `VITE_IQOS_ORIGIN` without a trailing slash. Vite resolves environment files from the workspace root.
 
 Environment files, including `.env.example` and `.env`, are protected by the global rules. Do not read, copy, create, or modify them without explicit permission for the exact paths and operations. A successful build alone does not verify that API URLs are configured or that runtime requests work.
 
 ## Build Targets & Paths
 
-- The web build uses `/iqos-catalog/` as the Vite base path for GitHub Pages. The web router uses `import.meta.env.BASE_URL` as its basename. Keep the router and asset paths consistent with the base path. CI copies `dist/index.html` to `dist/404.html` as the fallback for direct navigation to SPA routes.
+- The web build uses `/iqos-catalog/` as the Vite base path for GitHub Pages. The web router uses `import.meta.env.BASE_URL` as its basename. Keep the router and asset paths consistent with the base path. CI copies `frontend/dist/index.html` to `frontend/dist/404.html` as the fallback for direct navigation to SPA routes.
 - The Capacitor router uses `/` as its basename and assets use relative paths.
-- `pnpm build:capacitor` uses Vite mode `capacitor` with base path `./` and output directory `dist-capacitor/`. `capacitor.config.ts` uses that directory as `webDir`. The subsequent `pnpm exec cap sync` modifies native project files and can copy protected assets. Inspect the scope and obtain the required permission before running it.
-- The Vite visualizer writes `bundle-stats.html` for the web build and `bundle-stats-capacitor.html` for the Capacitor build. Open either report manually in a browser.
+- `pnpm build:capacitor` uses Vite mode `capacitor` with base path `./` and output directory `frontend/dist-capacitor/`. [The Capacitor config](frontend/capacitor.config.ts) resolves `webDir` relative to `frontend/`. The subsequent Capacitor sync modifies native project files and can copy protected assets. Inspect the scope and obtain the required permission before running it.
+- The Vite visualizer writes `frontend/bundle-stats.html` for the web build and `frontend/bundle-stats-capacitor.html` for the Capacitor build. Open either report manually in a browser.
 
 ## Architecture & Structure
 
-- **Entrypoint:** `src/main.tsx`. App-level setup, routing, and global styles are in `src/app/`.
-- **Imports:** Use `@/` alias for `src` mapping.
-- **Project structure:** see [README.md](README.md) ("Описание архитектуры") — it is the canonical description. Short version: domain modules in `src/modules/<domain>/` (`bluetooth`, `usb`, `catalog`, `cart`), each containing `pages/`, `features/`, `tests/`; features are split into `ui`, `model`, `api`, `lib`, `hooks` segments.
+- **Entrypoint:** `frontend/src/main.tsx`. App-level setup, routing, and global styles are in `frontend/src/app/`.
+- **Imports:** Use `@/` alias for `frontend/src` mapping.
+- **Project structure:** see [README.md](README.md) ("Описание архитектуры") — it is the canonical description. Short version: domain modules in `frontend/src/modules/<domain>/` (`bluetooth`, `usb`, `catalog`, `cart`), each containing `pages/`, `features/`, `tests/`; features are split into `ui`, `model`, `api`, `lib`, `hooks` segments.
 - **Device Features:** Bluetooth and USB implement platform-specific strategy interfaces. Do not branch platform logic inside page components.
 - **Platform Detection:** Centralized in `src/shared/config/platform.ts`. Only builds in Vite mode `capacitor` use the native bridge. Guard native dynamic imports with a direct Vite mode check so the web build excludes those modules. Native features use Capacitor. Browser features use Web Bluetooth and Web USB.
 - **Device Support:** `USB_SUPPORT` and `BLUETOOTH_SUPPORT` provide the selected transport (`native`, `web`, or `null`) and a reason code when unavailable. Models, strategy factories, and navigation use this same result. Native platforms never fall back to Web APIs when a plugin is unavailable.
