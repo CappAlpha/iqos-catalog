@@ -1,22 +1,5 @@
+import { ErrorSchema } from "#src/http/schema/error.schema";
 import type { FastifyPluginCallback } from "fastify";
-
-const ErrorSchema = {
-    type: "object",
-    additionalProperties: false,
-    required: ["error"],
-    properties: {
-        error: {
-            type: "object",
-            additionalProperties: false,
-            required: ["code", "message", "traceId"],
-            properties: {
-                code: { type: "string" },
-                message: { type: "string" },
-                traceId: { type: "string" },
-            },
-        },
-    },
-};
 
 export const healthRoutes: FastifyPluginCallback = (app, _options, done) => {
     app.get("/health", {

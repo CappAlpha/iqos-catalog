@@ -1,3 +1,4 @@
+import { CatalogService, catalogRoutes, createFileFeedSource, createRemoteFeedSource } from "#src/catalog/index";
 import { registerConfig } from "#src/config/env.config";
 import { handleHttpError, healthRoutes, registerHttpErrors } from "#src/http/index";
 import fastifyCors from "@fastify/cors";
@@ -55,7 +56,26 @@ export async function buildApp(env?: NodeJS.ProcessEnv) {
         app.register(fastifyRateLimit, { max: 120, timeWindow: "1 minute" });
         app.register(healthRoutes, { prefix: "/api" });
 
-        return { app, config };
+        const { source, feedFile, cacheTtlMs, ...limits } = config.catalog;
+        const fileSource = source.mode === "local" ? "local" : "reserve";
+        const file = createFileFeedSource(feedFile, limits, (event) => {
+            app.log.warn({ source: fileSource, ...event }, "Catalog feed issue");
+        });
+        const catalog = new CatalogService(
+            source.mode === "local"
+                ? { mode: "local", file }
+                : {
+                      mode: "remote",
+                      file,
+                      primary: createRemoteFeedSource(source.feedUrl, limits, (event) => {
+                          app.log.warn({ source: "primary", ...event }, "Catalog feed issue");
+                      }),
+                  },
+            cacheTtlMs,
+        );
+        app.register(catalogRoutes, { prefix: "/api", catalog });
+
+        return { app, config, catalog };
     } catch (error) {
         await app.close();
         throw error;

@@ -7,6 +7,7 @@ const HttpErrors = {
     415: { code: "UNSUPPORTED_MEDIA_TYPE", message: "The request content type is not supported" },
     429: { code: "RATE_LIMITED", message: "Too many requests. Try again later" },
     500: { code: "INTERNAL_ERROR", message: "An unexpected error occurred" },
+    503: { code: "CATALOG_UNAVAILABLE", message: "The catalog is temporarily unavailable" },
 } as const;
 
 function getErrorStatus(error: unknown): keyof typeof HttpErrors {
@@ -25,12 +26,16 @@ function getErrorStatus(error: unknown): keyof typeof HttpErrors {
 
 export function handleHttpError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
     const status = getErrorStatus(error);
-    reply.code(status).send({ error: { ...HttpErrors[status], traceId: request.id } });
+    sendHttpError(status, request, reply);
+}
+
+export function sendHttpError(status: keyof typeof HttpErrors, request: FastifyRequest, reply: FastifyReply) {
+    return reply.code(status).send({ error: { ...HttpErrors[status], traceId: request.id } });
 }
 
 export function registerHttpErrors(app: FastifyInstance) {
     app.setErrorHandler(handleHttpError);
     app.setNotFoundHandler((request, reply) => {
-        reply.code(404).send({ error: { ...HttpErrors[404], traceId: request.id } });
+        sendHttpError(404, request, reply);
     });
 }
