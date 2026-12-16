@@ -1,0 +1,24 @@
+import { down as dropOrders, up as createOrders } from "#src/shared/database/migration/001-create-orders.migration";
+import {
+    down as dropAccounts,
+    up as createAccounts,
+} from "#src/shared/database/migration/002-create-accounts.migration";
+import type { Knex } from "knex";
+
+export const MIGRATIONS_TABLE = "knex_migrations";
+
+// Knex must see the same migration name from both the source tree and the build.
+const Migrations = [
+    { name: "001-create-orders", up: createOrders, down: dropOrders },
+    { name: "002-create-accounts", up: createAccounts, down: dropAccounts },
+];
+
+type TMigration = (typeof Migrations)[number];
+
+export const MigrationNames = Migrations.map((migration) => migration.name);
+
+export const DatabaseMigrationSource: Knex.MigrationSource<TMigration> = {
+    getMigrations: () => Promise.resolve(Migrations),
+    getMigrationName: (migration) => migration.name,
+    getMigration: (migration) => Promise.resolve(migration),
+};

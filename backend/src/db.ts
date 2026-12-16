@@ -1,5 +1,5 @@
 import { resolveSqlitePath } from "#src/config/env.config";
-import { createOrdersDatabase } from "#src/orders/index";
+import { assertDatabaseSchema, createDatabase } from "#src/shared/database/index";
 import { access, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
@@ -15,15 +15,16 @@ async function runMigrations(command: string | undefined, sqlitePath: string | u
         await access(filename);
     }
 
-    const database = createOrdersDatabase(filename);
+    const database = createDatabase(filename);
     try {
         if (command === "migrate") {
-            await database.raw("PRAGMA journal_mode = WAL");
             await database.migrate.latest();
-            console.log("Order database migrations are up to date");
+            await assertDatabaseSchema(database);
+            await database.raw("PRAGMA journal_mode = WAL");
+            console.log("SQLite database migrations are up to date");
         } else {
             await database.migrate.rollback();
-            console.log("Latest order database migration batch rolled back");
+            console.log("Latest SQLite database migration batch rolled back");
         }
     } finally {
         await database.destroy();
@@ -33,6 +34,6 @@ async function runMigrations(command: string | undefined, sqlitePath: string | u
 try {
     await runMigrations(process.argv[2], process.env.SQLITE_PATH);
 } catch (error) {
-    console.error(error instanceof Error ? error.message : "Order database migration failed");
+    console.error(error instanceof Error ? error.message : "SQLite database migration failed");
     process.exitCode = 1;
 }

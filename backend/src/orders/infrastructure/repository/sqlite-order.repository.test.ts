@@ -1,17 +1,19 @@
 import type { IStoredOrder } from "#src/orders/application/interface/order-repository.interface";
 import { OrderStorageBusyError } from "#src/orders/application/type/order-storage-error.type";
-import { createOrdersDatabase } from "#src/orders/infrastructure/config/orders-database.config";
 import { SqliteOrderRepository } from "#src/orders/infrastructure/repository/sqlite-order.repository";
+import { createDatabase } from "#src/shared/database/index";
+import { createTemporaryDatabase } from "#src/shared/database/testing/temporary-database.fixture";
 import type { Knex } from "knex";
-import { mkdtemp, readdir, rmdir, unlink } from "node:fs/promises";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const DATE = "2026-01-02T03:04:05.006Z";
+const USER_ID = "00000000-0000-4000-8002-000000000001";
+const OTHER_USER_ID = "00000000-0000-4000-8002-000000000002";
 
 function makeRecord(sequence: number): IStoredOrder {
     const suffix = String(sequence).padStart(12, "0");
     return {
+        userId: USER_ID,
         requestId: `00000000-0000-4000-8001-${suffix}`,
         requestHash: `hash-${sequence}`,
         catalogVersion: "c1_fixture",
@@ -55,47 +57,31 @@ function itemRow(orderId: string) {
 }
 
 describe("Хранилище заказов SQLite", () => {
-    let directory: string;
-    let filename: string;
+    let fixture: Awaited<ReturnType<typeof createTemporaryDatabase>>;
     let database: Knex;
     let repository: SqliteOrderRepository;
 
     beforeEach(async () => {
-        directory = await mkdtemp(join(import.meta.dirname, "../../../../.sqlite-test-"));
-        filename = join(directory, "orders.sqlite");
-        database = createOrdersDatabase(filename);
+        fixture = await createTemporaryDatabase();
+        database = fixture.database;
         repository = new SqliteOrderRepository(database);
         await database.raw("PRAGMA journal_mode = WAL");
         await database.migrate.latest();
+        await database("users").insert(
+            [USER_ID, OTHER_USER_ID].map((id, index) => ({
+                id,
+                username: `buyer-${index}`,
+                username_key: `buyer-${index}`,
+                password_hash: "fixture",
+                created_at: DATE,
+                updated_at: DATE,
+            })),
+        );
     });
 
     afterEach(async () => {
-        await database.destroy();
-        for (const file of await readdir(directory)) {
-            if (["orders.sqlite", "orders.sqlite-shm", "orders.sqlite-wal", "orders.sqlite-journal"].includes(file)) {
-                await unlink(join(directory, file));
-            }
-        }
-        await rmdir(directory);
-    });
-
-    it("применяет миграцию один раз и воссоздаёт схему после отката", async () => {
-        await database.migrate.latest();
-
-        expect(await database("knex_migrations").pluck("name")).toEqual(["001-create-orders"]);
-        expect(await database.schema.hasTable("orders")).toBe(true);
-        expect(await database.schema.hasTable("order_items")).toBe(true);
-
-        await repository.save(makeRecord(1));
-        await database.migrate.rollback();
-
-        expect(await database.schema.hasTable("orders")).toBe(false);
-        expect(await database.schema.hasTable("order_items")).toBe(false);
-
-        await database.migrate.latest();
-
-        expect(await database("knex_migrations").pluck("name")).toEqual(["001-create-orders"]);
-        expect(await repository.listPage(1, 10)).toEqual({ items: [], total: 0 });
+        if (database !== fixture?.database) await database?.destroy();
+        await fixture?.dispose();
     });
 
     it("сохраняет исторические цены и порядок позиций после открытия того же файла", async () => {
@@ -103,12 +89,12 @@ describe("Хранилище заказов SQLite", () => {
         expect(await repository.save(record)).toEqual({ status: "created", order: record.order });
 
         await database.destroy();
-        database = createOrdersDatabase(filename);
+        database = createDatabase(fixture.filename);
         repository = new SqliteOrderRepository(database);
 
-        expect(await repository.findByRequestId(record.requestId)).toEqual(record);
-        expect(await repository.findByRequestId(makeRecord(2).requestId)).toBeNull();
-        expect(await repository.listPage(1, 10)).toEqual({ items: [record.order], total: 1 });
+        expect(await repository.findByRequestId(USER_ID, record.requestId)).toEqual(record);
+        expect(await repository.findByRequestId(USER_ID, makeRecord(2).requestId)).toBeNull();
+        expect(await repository.listPage(USER_ID, 1, 10)).toEqual({ items: [record.order], total: 1 });
     });
 
     it("откатывает заказ и первую позицию при ошибке второй позиции", async () => {
@@ -117,7 +103,7 @@ describe("Хранилище заказов SQLite", () => {
 
         await expect(repository.save({ ...record, order: { ...record.order, items: invalidItems } })).rejects.toThrow();
 
-        expect(await repository.findByRequestId(record.requestId)).toBeNull();
+        expect(await repository.findByRequestId(USER_ID, record.requestId)).toBeNull();
         expect(await database("order_items").select("id")).toEqual([]);
         expect(await repository.save(record)).toMatchObject({ status: "created" });
     });
@@ -126,7 +112,7 @@ describe("Хранилище заказов SQLite", () => {
         const record = makeRecord(1);
         await repository.save(record);
         const row = itemRow(record.order.id);
-        const anotherConnection = createOrdersDatabase(filename);
+        const anotherConnection = createDatabase(fixture.filename);
 
         try {
             await expect(anotherConnection("order_items").insert(itemRow(makeRecord(2).order.id))).rejects.toThrow(
@@ -174,7 +160,7 @@ describe("Хранилище заказов SQLite", () => {
             await expect(database("orders").where({ id: order.id }).update(values)).rejects.toThrow();
         }
 
-        expect((await repository.listPage(1, 10)).items).toEqual([order]);
+        expect((await repository.listPage(USER_ID, 1, 10)).items).toEqual([order]);
     });
 
     it("при параллельных повторах возвращает сохранённый заказ и отличает смену хеша", async () => {
@@ -187,7 +173,28 @@ describe("Хранилище заказов SQLite", () => {
         expect(created).toBeDefined();
         expect(results).toContainEqual({ ...created, status: "replayed" });
         expect(await repository.save({ ...duplicate, requestHash: "changed" })).toEqual({ status: "conflict" });
-        expect(await repository.listPage(1, 10)).toEqual({ items: created ? [created.order] : [], total: 1 });
+        expect(await repository.listPage(USER_ID, 1, 10)).toEqual({ items: created ? [created.order] : [], total: 1 });
+    });
+
+    it("изолирует ключ повтора, строки и количество заказов по владельцу", async () => {
+        const first = makeRecord(1);
+        const secondOrder = {
+            ...makeRecord(2).order,
+            items: first.order.items.map((item) => ({ ...item, name: "Другой снимок" })),
+        };
+        const second = { ...first, userId: OTHER_USER_ID, order: secondOrder };
+
+        await expect(repository.save(first)).resolves.toMatchObject({ status: "created" });
+        await expect(repository.findByRequestId(OTHER_USER_ID, first.requestId)).resolves.toBeNull();
+        await expect(repository.save(second)).resolves.toEqual({ status: "created", order: secondOrder });
+        await expect(repository.save(second)).resolves.toEqual({ status: "replayed", order: secondOrder });
+        await expect(repository.save({ ...second, requestHash: "different" })).resolves.toEqual({ status: "conflict" });
+
+        expect(await repository.findByRequestId(USER_ID, first.requestId)).toEqual(first);
+        expect(await repository.findByRequestId(OTHER_USER_ID, first.requestId)).toEqual(second);
+        expect(await repository.listPage(USER_ID, 1, 10)).toEqual({ items: [first.order], total: 1 });
+        expect(await repository.listPage(OTHER_USER_ID, 1, 10)).toEqual({ items: [secondOrder], total: 1 });
+        expect(await repository.listPage(OTHER_USER_ID, 2, 1)).toEqual({ items: [], total: 1 });
     });
 
     it("не принимает конфликт ID заказа за успешный повтор", async () => {
@@ -197,11 +204,11 @@ describe("Хранилище заказов SQLite", () => {
 
         await expect(repository.save({ ...second, order: first.order })).rejects.toThrow(/orders\.id/u);
 
-        expect(await repository.findByRequestId(second.requestId)).toBeNull();
+        expect(await repository.findByRequestId(USER_ID, second.requestId)).toBeNull();
     });
 
     it("возвращает временную ошибку блокировки и принимает повтор с тем же ключом", async () => {
-        const holder = createOrdersDatabase(filename);
+        const holder = createDatabase(fixture.filename);
         const record = makeRecord(1);
 
         try {
@@ -209,7 +216,7 @@ describe("Хранилище заказов SQLite", () => {
                 await transaction.raw("UPDATE orders SET total_price_minor = total_price_minor");
 
                 await expect(repository.save(record)).rejects.toBeInstanceOf(OrderStorageBusyError);
-                expect(await repository.findByRequestId(record.requestId)).toBeNull();
+                expect(await repository.findByRequestId(USER_ID, record.requestId)).toBeNull();
             });
         } finally {
             await holder.destroy();
@@ -224,7 +231,7 @@ describe("Хранилище заказов SQLite", () => {
         const newerDate = { ...newest, order: { ...newest.order, date: "2026-01-02T03:04:05.007Z" } };
         for (const record of [newerDate, ...records.slice(1)]) await repository.save(record);
 
-        expect(await repository.listPage(1, 10)).toEqual({
+        expect(await repository.listPage(USER_ID, 1, 10)).toEqual({
             items: [
                 newerDate.order,
                 ...records
@@ -234,19 +241,20 @@ describe("Хранилище заказов SQLite", () => {
             ],
             total: 47,
         });
-        expect(await repository.listPage(5, 10)).toEqual({
+        expect(await repository.listPage(USER_ID, 5, 10)).toEqual({
             items: records
                 .slice(1, 8)
                 .reverse()
                 .map(({ order }) => order),
             total: 47,
         });
-        expect(await repository.listPage(6, 10)).toEqual({ items: [], total: 47 });
-        await expect(repository.listPage(Number.MAX_SAFE_INTEGER, 50)).rejects.toThrow(RangeError);
+        expect(await repository.listPage(USER_ID, 6, 10)).toEqual({ items: [], total: 47 });
+        await expect(repository.listPage(USER_ID, Number.MAX_SAFE_INTEGER, 50)).rejects.toThrow(RangeError);
 
         const plan = await database.raw<{ detail: string }[]>(
-            "EXPLAIN QUERY PLAN SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 10 OFFSET 10",
+            "EXPLAIN QUERY PLAN SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 10 OFFSET 10",
+            [USER_ID],
         );
-        expect(plan.map(({ detail }) => detail)).toEqual([expect.stringContaining("orders_created_at_id")]);
+        expect(plan.map(({ detail }) => detail)).toEqual([expect.stringContaining("orders_user_id_created_at_id")]);
     });
 });

@@ -1,12 +1,21 @@
-import { buildApp } from "#src/app";
+import { registerConfig } from "#src/config/env.config";
+import fastify from "fastify";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
+async function loadConfig(env: NodeJS.ProcessEnv) {
+    const app = fastify();
+    try {
+        return await registerConfig(app, env);
+    } finally {
+        await app.close();
+    }
+}
+
 describe("Конфигурация сервера", () => {
     it("использует локальный адрес и разрешает пути от корня пакета", async () => {
-        const { app, config } = await buildApp({ CATALOG_MODE: "local" });
+        const config = await loadConfig({ CATALOG_MODE: "local" });
         const backendRoot = resolve(import.meta.dirname, "../..");
-        await app.close();
 
         expect(config).toMatchObject({
             host: "127.0.0.1",
@@ -21,14 +30,13 @@ describe("Конфигурация сервера", () => {
     });
 
     it("преобразует числовые настройки и разбирает список разрешённых origin", async () => {
-        const { app, config } = await buildApp({
+        const config = await loadConfig({
             CATALOG_MODE: "remote",
             FEED_URL: "https://feed.example/catalog.xml",
             PORT: "3030",
             FEED_TIMEOUT_MS: "2000",
             CORS_ORIGINS: "https://client.example, http://localhost:5173, https://client.example",
         });
-        await app.close();
 
         expect(config).toMatchObject({
             port: 3030,
@@ -53,6 +61,6 @@ describe("Конфигурация сервера", () => {
         [{ CATALOG_MODE: "remote", FEED_URL: "file:///catalog.xml" }, "FEED_URL"],
         [{ CATALOG_MODE: "remote", FEED_URL: "https://user:password@feed.example" }, "FEED_URL"],
     ])("отклоняет настройки %j до открытия порта (%s)", async (env, name) => {
-        await expect(buildApp(env)).rejects.toThrow(name);
+        await expect(loadConfig(env)).rejects.toThrow(name);
     });
 });

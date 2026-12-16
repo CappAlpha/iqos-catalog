@@ -1,9 +1,10 @@
 import { buildApp } from "#src/app";
+import { createTemporaryDatabase } from "#src/shared/database/testing/temporary-database.fixture";
 import type { FastifyInstance } from "fastify";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { RequestListener, Server } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 const PrimaryFeed = `<yml_catalog><shop><categories/><offers><offer id="primary"><name>Основной</name>
     <price>0.20</price><currencyId>RUB</currencyId></offer></offers></shop></yml_catalog>`;
@@ -11,9 +12,25 @@ const PrimaryFeed = `<yml_catalog><shop><categories/><offers><offer id="primary"
 describe("GET /api/catalog", () => {
     let app: FastifyInstance | undefined;
     let upstream: Server | undefined;
+    let fixture: Awaited<ReturnType<typeof createTemporaryDatabase>>;
+
+    beforeAll(async () => {
+        fixture = await createTemporaryDatabase();
+        await fixture.database.migrate.latest();
+    });
+
+    afterAll(async () => {
+        await fixture?.dispose();
+    });
 
     async function startApp(env: NodeJS.ProcessEnv = {}) {
-        const built = await buildApp({ CATALOG_MODE: "local", LOG_LEVEL: "silent", NODE_ENV: "test", ...env });
+        const built = await buildApp({
+            CATALOG_MODE: "local",
+            LOG_LEVEL: "silent",
+            NODE_ENV: "test",
+            SQLITE_PATH: fixture.filename,
+            ...env,
+        });
         app = built.app;
         return built;
     }

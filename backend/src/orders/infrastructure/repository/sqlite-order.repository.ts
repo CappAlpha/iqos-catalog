@@ -8,8 +8,8 @@ import { OrderStorageBusyError } from "#src/orders/application/type/order-storag
 import type { IOrder } from "#src/orders/domain/type/order.type";
 import { OrderItemModel } from "#src/orders/infrastructure/model/order-item.model";
 import { OrderModel } from "#src/orders/infrastructure/model/order.model";
+import { getSqliteError, isSqliteUniqueConstraint } from "#src/shared/database/index";
 import type { Knex } from "knex";
-import { DBError } from "objection";
 
 function toOrder(row: OrderModel): IOrder {
     return {
@@ -36,15 +36,6 @@ function selectOrders(transaction: Knex.Transaction) {
         });
 }
 
-function getSqliteError(error: unknown): { code: string; message: string } | null {
-    const nativeError: unknown = error instanceof DBError ? error.nativeError : error;
-    if (nativeError instanceof Error && "code" in nativeError && typeof nativeError.code === "string") {
-        return { code: nativeError.code, message: nativeError.message };
-    }
-
-    return null;
-}
-
 export class SqliteOrderRepository implements IOrderRepository {
     private readonly database: Knex;
 
@@ -52,12 +43,13 @@ export class SqliteOrderRepository implements IOrderRepository {
         this.database = database;
     }
 
-    public async findByRequestId(requestId: string): Promise<IStoredOrder | null> {
+    public async findByRequestId(userId: string, requestId: string): Promise<IStoredOrder | null> {
         return this.inTransaction(async (transaction) => {
-            const row = await selectOrders(transaction).findOne({ request_id: requestId });
+            const row = await selectOrders(transaction).findOne({ user_id: userId, request_id: requestId });
             if (!row) return null;
 
             return {
+                userId: row.user_id,
                 requestId: row.request_id,
                 requestHash: row.request_hash,
                 catalogVersion: row.catalog_version,
@@ -73,6 +65,7 @@ export class SqliteOrderRepository implements IOrderRepository {
             await this.inTransaction(async (transaction) => {
                 await OrderModel.query(transaction).insert({
                     id: order.id,
+                    user_id: record.userId,
                     request_id: record.requestId,
                     request_hash: record.requestHash,
                     catalog_version: record.catalogVersion,
@@ -95,15 +88,9 @@ export class SqliteOrderRepository implements IOrderRepository {
                 }
             });
         } catch (error) {
-            const sqliteError = getSqliteError(error);
-            if (
-                sqliteError?.code !== "SQLITE_CONSTRAINT_UNIQUE" ||
-                !sqliteError.message.endsWith("UNIQUE constraint failed: orders.request_id")
-            ) {
-                throw error;
-            }
+            if (!isSqliteUniqueConstraint(error, "orders.user_id, orders.request_id")) throw error;
 
-            const existing = await this.findByRequestId(record.requestId);
+            const existing = await this.findByRequestId(record.userId, record.requestId);
             if (!existing) throw error;
 
             return existing.requestHash === record.requestHash
@@ -114,7 +101,7 @@ export class SqliteOrderRepository implements IOrderRepository {
         return { status: "created", order };
     }
 
-    public async listPage(page: number, limit: number): Promise<IOrderPage> {
+    public async listPage(userId: string, page: number, limit: number): Promise<IOrderPage> {
         const offset = (page - 1) * limit;
         if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 50) {
             throw new RangeError("Invalid order page or limit");
@@ -122,8 +109,12 @@ export class SqliteOrderRepository implements IOrderRepository {
         if (!Number.isSafeInteger(offset)) throw new RangeError("Order page offset exceeds the safe integer range");
 
         return this.inTransaction(async (transaction) => {
-            const count = await transaction(OrderModel.tableName).count<{ total: number }>("* as total").first();
+            const count = await transaction(OrderModel.tableName)
+                .where({ user_id: userId })
+                .count<{ total: number }>("* as total")
+                .first();
             const rows = await selectOrders(transaction)
+                .where({ user_id: userId })
                 .orderBy([
                     { column: "created_at", order: "desc" },
                     { column: "id", order: "desc" },

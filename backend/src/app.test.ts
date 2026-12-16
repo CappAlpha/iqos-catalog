@@ -1,9 +1,20 @@
 import { buildApp } from "#src/app";
+import { createTemporaryDatabase } from "#src/shared/database/testing/temporary-database.fixture";
 import type { FastifyInstance } from "fastify";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 describe("HTTP API", () => {
     let app: FastifyInstance;
+    let fixture: Awaited<ReturnType<typeof createTemporaryDatabase>>;
+
+    beforeAll(async () => {
+        fixture = await createTemporaryDatabase();
+        await fixture.database.migrate.latest();
+    });
+
+    afterAll(async () => {
+        await fixture?.dispose();
+    });
 
     beforeEach(async () => {
         ({ app } = await buildApp({
@@ -11,6 +22,7 @@ describe("HTTP API", () => {
             LOG_LEVEL: "silent",
             CATALOG_MODE: "local",
             CORS_ORIGINS: "https://client.example",
+            SQLITE_PATH: fixture.filename,
         }));
         app.register((server, _options, done) => {
             server.post("/validation-test", {
@@ -132,5 +144,33 @@ describe("HTTP API", () => {
 
         expect(response.statusCode).toBe(400);
         expect(response.json()).toMatchObject({ error: { code: "VALIDATION_ERROR" } });
+    });
+});
+
+describe("Жизненный цикл SQLite при запуске API", () => {
+    it("требует явную миграцию и закрывает пул при отказе запуска и при остановке", async () => {
+        const fixture = await createTemporaryDatabase();
+        const env = { CATALOG_MODE: "local", LOG_LEVEL: "silent", SQLITE_PATH: fixture.filename };
+
+        try {
+            await expect(buildApp(env)).rejects.toThrow(/db:migrate/u);
+            await fixture.database.migrate.up({ name: "001-create-orders" });
+            await expect(buildApp(env)).rejects.toThrow(/schema version/u);
+            expect(await fixture.database("knex_migrations").pluck("name")).toEqual(["001-create-orders"]);
+
+            await fixture.database.migrate.latest();
+            const { app, database, users } = await buildApp(env);
+            try {
+                expect((await app.inject("/api/health")).statusCode).toBe(200);
+                expect((await app.inject("/api/auth/me")).statusCode).toBe(404);
+                expect(await users.findById("unknown")).toBeNull();
+            } finally {
+                await app.close();
+            }
+
+            await expect(database.raw("SELECT 1")).rejects.toThrow(/Unable to acquire a connection/u);
+        } finally {
+            await fixture.dispose();
+        }
     });
 });

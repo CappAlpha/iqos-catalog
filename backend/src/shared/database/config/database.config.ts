@@ -1,4 +1,4 @@
-import { OrderMigrationSource } from "#src/orders/infrastructure/config/order-migrations.config";
+import { DatabaseMigrationSource, MIGRATIONS_TABLE } from "#src/shared/database/config/database-migrations.config";
 import knex from "knex";
 import type { Knex } from "knex";
 
@@ -8,13 +8,13 @@ interface ISqliteConnection {
     pragma(source: string, options?: { simple: boolean }): unknown;
 }
 
-export function createOrdersDatabase(filename: string): Knex {
+export function createDatabase(filename: string): Knex {
     return knex({
         client: "better-sqlite3",
         connection: { filename },
         useNullAsDefault: true,
         acquireConnectionTimeout: 2_000,
-        migrations: { migrationSource: OrderMigrationSource },
+        migrations: { migrationSource: DatabaseMigrationSource, tableName: MIGRATIONS_TABLE },
         pool: {
             min: 0,
             max: 1,

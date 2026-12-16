@@ -13,6 +13,7 @@ export class OrderModel extends Model {
     };
 
     declare id: string;
+    declare user_id: string;
     declare request_id: string;
     declare request_hash: string;
     declare catalog_version: string;

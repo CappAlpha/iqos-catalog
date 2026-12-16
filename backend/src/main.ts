@@ -1,5 +1,6 @@
 import { buildApp } from "#src/app";
 import { EnvironmentConfigError } from "#src/config/env.config";
+import { DatabaseSchemaError } from "#src/shared/database/index";
 
 try {
     const { app, config } = await buildApp();
@@ -30,6 +31,7 @@ try {
     process.on("SIGTERM", stop);
     if (process.platform === "win32") process.on("SIGBREAK", stop);
 } catch (error) {
-    console.error(error instanceof EnvironmentConfigError ? error.message : "Server startup failed");
+    const hasSafeDetails = error instanceof EnvironmentConfigError || error instanceof DatabaseSchemaError;
+    console.error(hasSafeDetails ? error.message : "Server startup failed");
     process.exitCode = 1;
 }

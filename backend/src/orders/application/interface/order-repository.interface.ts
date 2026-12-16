@@ -1,6 +1,7 @@
 import type { IOrder } from "#src/orders/domain/type/order.type";
 
 export interface IStoredOrder {
+    readonly userId: string;
     readonly requestId: string;
     readonly requestHash: string;
     readonly catalogVersion: string;
@@ -18,7 +19,7 @@ export interface IOrderPage {
 }
 
 export interface IOrderRepository {
-    findByRequestId(requestId: string): Promise<IStoredOrder | null>;
+    findByRequestId(userId: string, requestId: string): Promise<IStoredOrder | null>;
     save(record: IStoredOrder): Promise<TSaveOrderResult>;
-    listPage(page: number, limit: number): Promise<IOrderPage>;
+    listPage(userId: string, page: number, limit: number): Promise<IOrderPage>;
 }

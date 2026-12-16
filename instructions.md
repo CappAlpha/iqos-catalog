@@ -18,6 +18,12 @@ Run client commands from the workspace root. The root scripts delegate to the `i
 
 Vitest uses [frontend/vitest.config.ts](frontend/vitest.config.ts) to run `frontend/src/**/*.test.ts` in Node with environment-file loading disabled and without the application's Vite plugins. Tests in `frontend/src/modules/<domain>/tests/` mirror that module's `features/` structure. Tests for shared code can live beside the code they cover.
 
+### Backend SQLite
+
+- Use Node.js 24.7 or later within the 24.x line for the built-in Argon2id implementation.
+- Run `pnpm db:migrate` before starting the backend. Set the same `SQLITE_PATH` for the migration and the server. Startup checks the schema version and leaves migration to the CLI.
+- The account migration requires empty legacy order tables. If the `001` database has orders or positions, stop writes, create and verify a backup that includes WAL data, and select a new `SQLITE_PATH` explicitly. Run rollback only on a disposable empty database. See [the account migration plan](docs/backend/04-1-accounts.md).
+
 ## CI & Publishing
 
 [The CI workflow](.github/workflows/ci.yml) runs `pnpm lint:all` → `pnpm knip` → `pnpm test` → `pnpm build` on pull requests targeting `main` and on pushes to `main`. Knip findings are informational (`continue-on-error`).

@@ -1,10 +1,15 @@
+import { Argon2idPasswordAdapter, CredentialsService, loadCommonPasswordCheck } from "#src/auth/index";
 import { CatalogService, catalogRoutes, createFileFeedSource, createRemoteFeedSource } from "#src/catalog/index";
 import { registerConfig } from "#src/config/env.config";
 import { handleHttpError, healthRoutes, registerHttpErrors } from "#src/http/index";
+import { assertDatabaseSchema, createDatabase, DatabaseSchemaError } from "#src/shared/database/index";
+import type { IUserRepository } from "#src/users/index";
+import { SqliteUserRepository } from "#src/users/infrastructure/index";
 import fastifyCors from "@fastify/cors";
 import fastifyRateLimit from "@fastify/rate-limit";
 import fastify, { LogController } from "fastify";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { access } from "node:fs/promises";
 
 export async function buildApp(env?: NodeJS.ProcessEnv) {
     const app = fastify({
@@ -21,6 +26,27 @@ export async function buildApp(env?: NodeJS.ProcessEnv) {
     try {
         const config = await registerConfig(app, env);
         app.log.level = config.logLevel;
+
+        try {
+            await access(config.sqlitePath);
+        } catch (error) {
+            throw new DatabaseSchemaError("Cannot access SQLITE_PATH. Run db:migrate for the configured database.", {
+                cause: error,
+            });
+        }
+        const database = createDatabase(config.sqlitePath);
+        app.addHook("onClose", () => database.destroy());
+        await assertDatabaseSchema(database);
+
+        const userRepository = new SqliteUserRepository(database);
+        const users: IUserRepository = { findById: (id) => userRepository.findById(id) };
+        const credentials = new CredentialsService({
+            users: userRepository,
+            hasher: new Argon2idPasswordAdapter(randomBytes),
+            isCommonPassword: await loadCommonPasswordCheck(),
+            now: () => new Date(),
+            newUserId: randomUUID,
+        });
 
         registerHttpErrors(app);
         app.addHook("onResponse", (request, reply, done) => {
@@ -75,7 +101,7 @@ export async function buildApp(env?: NodeJS.ProcessEnv) {
         );
         app.register(catalogRoutes, { prefix: "/api", catalog });
 
-        return { app, config, catalog };
+        return { app, config, catalog, database, users, credentials };
     } catch (error) {
         await app.close();
         throw error;
