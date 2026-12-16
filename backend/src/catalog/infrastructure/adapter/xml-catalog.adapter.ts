@@ -1,5 +1,5 @@
 import type { ICatalogFeed, ICategory, IProduct } from "#src/catalog/domain/type/catalog.type";
-import { createVariantId, parseUnitPriceMinor } from "#src/catalog/domain/util/catalog.util";
+import { createVariantId } from "#src/catalog/domain/util/catalog.util";
 import { FeedError } from "#src/catalog/infrastructure/type/feed-error.type";
 import {
     decodeXmlText,
@@ -7,6 +7,7 @@ import {
     prepareXml,
     sanitizeDescription,
 } from "#src/catalog/infrastructure/util/catalog-markup.util";
+import { Money } from "#src/shared/money/index";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 
 const UNCATEGORIZED_ID = "uncategorized";
@@ -97,10 +98,10 @@ function parseProduct(
     if (variantIds.has(variantId)) throw new FeedError("DUPLICATE_VARIANT");
     variantIds.add(variantId);
 
-    const unitPriceMinor = parseUnitPriceMinor(getChildText(children, "price"));
+    const price = Money.parseRub(getChildText(children, "price"));
     const currencyId = getChildText(children, "currencyId");
     const availability = getAttribute(node, "available")?.toLowerCase();
-    if (unitPriceMinor === null) return "price";
+    if (price === null) return "price";
     if (currencyId !== "RUB") return "currencyId";
     if (availability !== undefined && availability !== "true" && availability !== "false") return "available";
 
@@ -113,7 +114,7 @@ function parseProduct(
         variantId,
         name,
         description: sanitizeDescription(getChildText(children, "description")),
-        unitPriceMinor,
+        unitPriceMinor: price.minor,
         currencyId,
         available: availability !== "false",
         categoryId,

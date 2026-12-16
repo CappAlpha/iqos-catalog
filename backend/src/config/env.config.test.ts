@@ -46,6 +46,7 @@ describe("Конфигурация сервера", () => {
         [{ CATALOG_MODE: "local", PORT: "65536" }, "PORT"],
         [{ CATALOG_MODE: "local", LOG_LEVEL: "verbose" }, "LOG_LEVEL"],
         [{ CATALOG_MODE: "local", FEED_MAX_BYTES: "0" }, "FEED_MAX_BYTES"],
+        [{ CATALOG_MODE: "local", SQLITE_PATH: "   " }, "SQLITE_PATH"],
         [{ CATALOG_MODE: "local", CORS_ORIGINS: "*" }, "CORS_ORIGINS"],
         [{ CATALOG_MODE: "local", CORS_ORIGINS: "https://client.example/path" }, "CORS_ORIGINS"],
         [{ CATALOG_MODE: "remote" }, "FEED_URL"],

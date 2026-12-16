@@ -3,6 +3,7 @@ import type { FastifyInstance, LogLevel } from "fastify";
 import { resolve } from "node:path";
 
 const PACKAGE_ROOT = resolve(import.meta.dirname, "../..");
+const DEFAULT_SQLITE_PATH = "data/catalog.sqlite";
 
 const EnvironmentSchema = {
     type: "object",
@@ -23,7 +24,7 @@ const EnvironmentSchema = {
         FEED_TIMEOUT_MS: { type: "integer", minimum: 1, maximum: 60_000, default: 5_000 },
         FEED_CACHE_TTL_MS: { type: "integer", minimum: 1, maximum: 3_600_000, default: 60_000 },
         FEED_MAX_BYTES: { type: "integer", minimum: 1, maximum: 32 * 1024 * 1024, default: 2 * 1024 * 1024 },
-        SQLITE_PATH: { type: "string", minLength: 1, default: "data/catalog.sqlite" },
+        SQLITE_PATH: { type: "string", minLength: 1, default: DEFAULT_SQLITE_PATH },
         CORS_ORIGINS: { type: "string", default: "" },
     },
 };
@@ -44,6 +45,12 @@ interface IEnvironment {
 }
 
 export class EnvironmentConfigError extends Error {}
+
+export function resolveSqlitePath(value = DEFAULT_SQLITE_PATH): string {
+    if (!value.trim()) throw new EnvironmentConfigError("SQLITE_PATH must contain a file path");
+
+    return resolve(PACKAGE_ROOT, value);
+}
 
 function parseCorsOrigins(value: string): string[] {
     if (!value.trim()) return [];
@@ -97,6 +104,6 @@ export async function registerConfig(app: FastifyInstance, env: NodeJS.ProcessEn
             cacheTtlMs: values.FEED_CACHE_TTL_MS,
             maxBytes: values.FEED_MAX_BYTES,
         },
-        sqlitePath: resolve(PACKAGE_ROOT, values.SQLITE_PATH),
+        sqlitePath: resolveSqlitePath(values.SQLITE_PATH),
     };
 }

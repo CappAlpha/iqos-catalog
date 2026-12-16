@@ -5,6 +5,8 @@
   "packageManager": "pnpm@12.28.0",
   "scripts": {
     "dev": "pnpm --filter iqos-frontend run dev",
+    "db:migrate": "pnpm --filter iqos-backend run db:migrate",
+    "db:rollback": "pnpm --filter iqos-backend run db:rollback",
     "build": "pnpm --filter iqos-frontend run build",
     "build:capacitor": "pnpm --filter iqos-frontend run build:capacitor",
     "lint": "eslint . --cache",

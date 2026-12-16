@@ -28,11 +28,3 @@ export function createCatalogVersion(
 
     return `c1_${hashJson([source, canCheckout, rows])}`;
 }
-
-export function parseUnitPriceMinor(value: string | null): number | null {
-    if (value === null || !/^\d+(?:[.,]\d{1,2})?$/u.test(value)) return null;
-
-    const [whole, fraction = ""] = value.split(/[.,]/u);
-    const price = Number(`${whole}${fraction.padEnd(2, "0")}`);
-    return Number.isSafeInteger(price) ? price : null;
-}
