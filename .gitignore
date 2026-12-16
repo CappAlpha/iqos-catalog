@@ -11,6 +11,8 @@ dist
 dist-capacitor
 dist-ssr
 *.local
+/.iqos-pnpm-bootstrap/
+/.iqos-stage2-corepack/
 *.docx
 *.txt
 bundle-stats.html

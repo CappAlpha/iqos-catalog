@@ -10,12 +10,15 @@ import tsEslint from "typescript-eslint";
 export default [
   {
     ignores: [
+      ".iqos-pnpm-bootstrap/",
+      ".iqos-stage2-corepack/",
       "**/dist/",
       "**/dist-capacitor/",
       "**/node_modules/",
       "**/vendor/",
       "**/.venv/",
       "**/__pycache__/",
+      "backend/build/",
       "frontend/android/",
       "frontend/ios/",
     ],

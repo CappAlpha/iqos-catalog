@@ -18,8 +18,8 @@
 
 ## 2. [Fastify и архитектура](docs/backend/02-fastify.md)
 
-- [ ] Собрать сервер на Node.js 24 и TypeScript, проверить запуск, остановку и `GET /api/health`.
-- [ ] Настроить env, плагины, CORS, JSON Schema, обработку ошибок и границы модулей по Clean Architecture, SOLID и GRASP.
+- [x] Собрать сервер на Node.js 24 и TypeScript, проверить запуск, остановку и `GET /api/health`.
+- [x] Настроить env, плагины, CORS, JSON Schema, обработку ошибок и границы модулей по Clean Architecture, SOLID и GRASP.
 
 ## 3. [Каталог и XML](docs/backend/03-catalog.md)
 

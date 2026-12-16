@@ -1,0 +1,32 @@
+{
+  "name": "iqos-backend",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "imports": {
+    "#src/*": {
+      "development": "./src/*.ts",
+      "default": "./build/*.js"
+    }
+  },
+  "scripts": {
+    "dev": "node --conditions=development --watch src/main.ts",
+    "typecheck": "tsc --project tsconfig.json",
+    "build": "tsc --project tsconfig.build.json",
+    "start": "node build/main.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.2.0",
+    "@fastify/env": "^7.0.1",
+    "@fastify/rate-limit": "^10.3.0",
+    "fastify": "^5.12.9"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

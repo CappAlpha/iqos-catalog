@@ -1,0 +1,63 @@
+import { registerConfig } from "#src/config/env.config";
+import { handleHttpError, healthRoutes, registerHttpErrors } from "#src/http/index";
+import fastifyCors from "@fastify/cors";
+import fastifyRateLimit from "@fastify/rate-limit";
+import fastify, { LogController } from "fastify";
+import { randomUUID } from "node:crypto";
+
+export async function buildApp(env?: NodeJS.ProcessEnv) {
+    const app = fastify({
+        logger: { redact: ["err", "req"] },
+        logController: new LogController({ disableRequestLogging: true, requestIdLogLabel: "traceId" }),
+        requestIdHeader: false,
+        genReqId: () => randomUUID(),
+        frameworkErrors: handleHttpError,
+        bodyLimit: 128 * 1024,
+        requestTimeout: 30_000,
+        ajv: { customOptions: { coerceTypes: false, removeAdditional: false, useDefaults: false } },
+    });
+
+    try {
+        const config = await registerConfig(app, env);
+        app.log.level = config.logLevel;
+
+        registerHttpErrors(app);
+        app.addHook("onResponse", (request, reply, done) => {
+            const level = reply.statusCode >= 500 ? "error" : "info";
+            request.log[level](
+                {
+                    method: request.method,
+                    route: request.routeOptions.url ?? null,
+                    statusCode: reply.statusCode,
+                    durationMs: reply.elapsedTime,
+                },
+                "Request completed",
+            );
+            done();
+        });
+
+        app.register(fastifyCors, {
+            delegator: (request, done) => {
+                const { origin, "access-control-request-method": method } = request.headers;
+                if (request.method === "OPTIONS" && (!origin || !method)) {
+                    done(Object.assign(new Error("Invalid CORS preflight"), { statusCode: 400 }));
+                    return;
+                }
+
+                done(null, {
+                    origin: config.corsOrigins,
+                    methods: ["GET", "HEAD", "POST"],
+                    allowedHeaders: ["Content-Type"],
+                    credentials: false,
+                });
+            },
+        });
+        app.register(fastifyRateLimit, { max: 120, timeWindow: "1 minute" });
+        app.register(healthRoutes, { prefix: "/api" });
+
+        return { app, config };
+    } catch (error) {
+        await app.close();
+        throw error;
+    }
+}
