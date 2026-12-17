@@ -4,11 +4,14 @@ import { resolve } from "node:path";
 
 const PACKAGE_ROOT = resolve(import.meta.dirname, "../..");
 const DEFAULT_SQLITE_PATH = "data/catalog.sqlite";
+const MAX_AUTH_TTL_SECONDS = 365 * 24 * 60 * 60;
+const SigningKeyIdPattern = /^[A-Za-z0-9_-]{1,64}$/u;
+const Base64UrlPattern = /^[A-Za-z0-9_-]+$/u;
 
 const EnvironmentSchema = {
     type: "object",
     additionalProperties: false,
-    required: ["CATALOG_MODE"],
+    required: ["CATALOG_MODE", "AUTH_ISSUER", "AUTH_AUDIENCE", "AUTH_ACTIVE_KID", "AUTH_SIGNING_KEYS"],
     properties: {
         HOST: { type: "string", minLength: 1, default: "127.0.0.1" },
         PORT: { type: "integer", minimum: 1, maximum: 65535, default: 3000 },
@@ -26,6 +29,13 @@ const EnvironmentSchema = {
         FEED_MAX_BYTES: { type: "integer", minimum: 1, maximum: 32 * 1024 * 1024, default: 2 * 1024 * 1024 },
         SQLITE_PATH: { type: "string", minLength: 1, default: DEFAULT_SQLITE_PATH },
         CORS_ORIGINS: { type: "string", default: "" },
+        AUTH_ISSUER: { type: "string", minLength: 1, maxLength: 256 },
+        AUTH_AUDIENCE: { type: "string", minLength: 1, maxLength: 256 },
+        AUTH_ACTIVE_KID: { type: "string", minLength: 1, maxLength: 64 },
+        AUTH_SIGNING_KEYS: { type: "string", minLength: 1, maxLength: 16_384 },
+        AUTH_ACCESS_TTL_SECONDS: { type: "integer", minimum: 1, maximum: MAX_AUTH_TTL_SECONDS, default: 900 },
+        AUTH_IDLE_TTL_SECONDS: { type: "integer", minimum: 1, maximum: MAX_AUTH_TTL_SECONDS, default: 604_800 },
+        AUTH_ABSOLUTE_TTL_SECONDS: { type: "integer", minimum: 1, maximum: MAX_AUTH_TTL_SECONDS, default: 2_592_000 },
     },
 };
 
@@ -42,6 +52,13 @@ interface IEnvironment {
     FEED_MAX_BYTES: number;
     SQLITE_PATH: string;
     CORS_ORIGINS: string;
+    AUTH_ISSUER: string;
+    AUTH_AUDIENCE: string;
+    AUTH_ACTIVE_KID: string;
+    AUTH_SIGNING_KEYS: string;
+    AUTH_ACCESS_TTL_SECONDS: number;
+    AUTH_IDLE_TTL_SECONDS: number;
+    AUTH_ABSOLUTE_TTL_SECONDS: number;
 }
 
 export class EnvironmentConfigError extends Error {}
@@ -75,6 +92,76 @@ function parseFeedUrl(value: string | undefined): string {
     return url.href;
 }
 
+function parseSigningKeys(value: string): ReadonlyMap<string, Uint8Array> {
+    const invalid = () =>
+        new EnvironmentConfigError(
+            "AUTH_SIGNING_KEYS must be a non-empty JSON array of unique kid/key pairs with base64url keys of at least 32 bytes",
+        );
+    let entries: unknown;
+    try {
+        entries = JSON.parse(value);
+    } catch {
+        throw invalid();
+    }
+
+    if (!Array.isArray(entries) || entries.length === 0) throw invalid();
+
+    const keys = new Map<string, Uint8Array>();
+    const keyValues = new Set<string>();
+    for (const entry of entries as unknown[]) {
+        if (
+            typeof entry !== "object" ||
+            entry === null ||
+            !("kid" in entry) ||
+            typeof entry.kid !== "string" ||
+            !SigningKeyIdPattern.test(entry.kid) ||
+            !("key" in entry) ||
+            typeof entry.key !== "string" ||
+            !Base64UrlPattern.test(entry.key) ||
+            keys.has(entry.kid) ||
+            keyValues.has(entry.key)
+        ) {
+            throw invalid();
+        }
+
+        const key = Buffer.from(entry.key, "base64url");
+        if (key.length < 32 || key.toString("base64url") !== entry.key) throw invalid();
+        keys.set(entry.kid, key);
+        keyValues.add(entry.key);
+    }
+    return keys;
+}
+
+function parseAuthConfig(values: IEnvironment) {
+    const {
+        AUTH_ISSUER: issuer,
+        AUTH_AUDIENCE: audience,
+        AUTH_ACTIVE_KID: activeKid,
+        AUTH_SIGNING_KEYS: keySource,
+        AUTH_ACCESS_TTL_SECONDS: accessTtlSeconds,
+        AUTH_IDLE_TTL_SECONDS: idleTtlSeconds,
+        AUTH_ABSOLUTE_TTL_SECONDS: absoluteTtlSeconds,
+    } = values;
+
+    if (!issuer.trim() || issuer !== issuer.trim()) {
+        throw new EnvironmentConfigError("AUTH_ISSUER must be non-empty and have no surrounding whitespace");
+    }
+    if (!audience.trim() || audience !== audience.trim()) {
+        throw new EnvironmentConfigError("AUTH_AUDIENCE must be non-empty and have no surrounding whitespace");
+    }
+    if (accessTtlSeconds >= idleTtlSeconds || idleTtlSeconds > absoluteTtlSeconds) {
+        throw new EnvironmentConfigError(
+            "Expected AUTH_ACCESS_TTL_SECONDS < AUTH_IDLE_TTL_SECONDS <= AUTH_ABSOLUTE_TTL_SECONDS",
+        );
+    }
+    const signingKeys = parseSigningKeys(keySource);
+    if (!signingKeys.has(activeKid)) {
+        throw new EnvironmentConfigError("AUTH_ACTIVE_KID must identify a key in AUTH_SIGNING_KEYS");
+    }
+
+    return { issuer, audience, activeKid, signingKeys, accessTtlSeconds, idleTtlSeconds, absoluteTtlSeconds };
+}
+
 export async function registerConfig(app: FastifyInstance, env: NodeJS.ProcessEnv = process.env) {
     try {
         await app.register(fastifyEnv, { schema: EnvironmentSchema, data: env, env: false, dotenv: false });
@@ -97,6 +184,7 @@ export async function registerConfig(app: FastifyInstance, env: NodeJS.ProcessEn
         nodeEnv: values.NODE_ENV,
         logLevel: values.LOG_LEVEL,
         corsOrigins: parseCorsOrigins(values.CORS_ORIGINS),
+        auth: parseAuthConfig(values),
         catalog: {
             source,
             feedFile: resolve(PACKAGE_ROOT, values.FEED_FILE),

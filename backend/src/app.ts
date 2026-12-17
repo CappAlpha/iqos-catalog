@@ -1,4 +1,13 @@
-import { Argon2idPasswordAdapter, CredentialsService, loadCommonPasswordCheck } from "#src/auth/index";
+import {
+    AccessJwtAdapter,
+    Argon2idPasswordAdapter,
+    CredentialsService,
+    loadCommonPasswordCheck,
+    refreshTokenCodec,
+    SessionService,
+    SqliteSessionRepository,
+    startSessionCleanup,
+} from "#src/auth/index";
 import { CatalogService, catalogRoutes, createFileFeedSource, createRemoteFeedSource } from "#src/catalog/index";
 import { registerConfig } from "#src/config/env.config";
 import { handleHttpError, healthRoutes, registerHttpErrors } from "#src/http/index";
@@ -35,8 +44,28 @@ export async function buildApp(env?: NodeJS.ProcessEnv) {
             });
         }
         const database = createDatabase(config.sqlitePath);
-        app.addHook("onClose", () => database.destroy());
+        let stopSessionCleanup: (() => Promise<void>) | undefined;
+        app.addHook("onClose", async () => {
+            try {
+                await stopSessionCleanup?.();
+            } finally {
+                await database.destroy();
+            }
+        });
         await assertDatabaseSchema(database);
+
+        const sessionRepository = new SqliteSessionRepository(database);
+        const sessions = new SessionService({
+            repository: sessionRepository,
+            access: new AccessJwtAdapter(config.auth),
+            refresh: refreshTokenCodec,
+            lifetimes: config.auth,
+            now: Date.now,
+            newId: randomUUID,
+        });
+        app.addHook("onReady", () => {
+            stopSessionCleanup = startSessionCleanup(sessionRepository, () => app.log.warn("Session cleanup failed"));
+        });
 
         const userRepository = new SqliteUserRepository(database);
         const users: IUserRepository = { findById: (id) => userRepository.findById(id) };
@@ -101,7 +130,7 @@ export async function buildApp(env?: NodeJS.ProcessEnv) {
         );
         app.register(catalogRoutes, { prefix: "/api", catalog });
 
-        return { app, config, catalog, database, users, credentials };
+        return { app, config, catalog, database, users, credentials, sessions };
     } catch (error) {
         await app.close();
         throw error;

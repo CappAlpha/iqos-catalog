@@ -1,4 +1,5 @@
 import { buildApp } from "#src/app";
+import { createAuthEnv } from "#src/config/testing/auth-env.fixture";
 import { createTemporaryDatabase } from "#src/shared/database/testing/temporary-database.fixture";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -18,6 +19,7 @@ describe("HTTP API", () => {
 
     beforeEach(async () => {
         ({ app } = await buildApp({
+            ...createAuthEnv(),
             NODE_ENV: "test",
             LOG_LEVEL: "silent",
             CATALOG_MODE: "local",
@@ -150,7 +152,7 @@ describe("HTTP API", () => {
 describe("Жизненный цикл SQLite при запуске API", () => {
     it("требует явную миграцию и закрывает пул при отказе запуска и при остановке", async () => {
         const fixture = await createTemporaryDatabase();
-        const env = { CATALOG_MODE: "local", LOG_LEVEL: "silent", SQLITE_PATH: fixture.filename };
+        const env = { ...createAuthEnv(), CATALOG_MODE: "local", LOG_LEVEL: "silent", SQLITE_PATH: fixture.filename };
 
         try {
             await expect(buildApp(env)).rejects.toThrow(/db:migrate/u);

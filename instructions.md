@@ -24,6 +24,11 @@ Vitest uses [frontend/vitest.config.ts](frontend/vitest.config.ts) to run `front
 - Run `pnpm db:migrate` before starting the backend. Set the same `SQLITE_PATH` for the migration and the server. Startup checks the schema version and leaves migration to the CLI.
 - The account migration requires empty legacy order tables. If the `001` database has orders or positions, stop writes, create and verify a backup that includes WAL data, and select a new `SQLITE_PATH` explicitly. Run rollback only on a disposable empty database. See [the account migration plan](docs/backend/04-1-accounts.md).
 
+### Backend sessions
+
+- Server startup requires `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_ACTIVE_KID`, and `AUTH_SIGNING_KEYS`. Supply the latter as a JSON array of objects with `kid` and `key` properties. Each key must be at least 32 cryptographically random bytes encoded in unpadded base64url. The active key ID must appear in the array.
+- Access, idle, and absolute lifetimes default to 900, 604800, and 2592000 seconds. Overrides must satisfy `0 < access < idle ≤ absolute ≤ 31536000`. See [the session plan](docs/backend/04-2-sessions.md) for key rotation and session expiry.
+
 ## CI & Publishing
 
 [The CI workflow](.github/workflows/ci.yml) runs `pnpm lint:all` → `pnpm knip` → `pnpm test` → `pnpm build` on pull requests targeting `main` and on pushes to `main`. Knip findings are informational (`continue-on-error`).

@@ -29,6 +29,7 @@
     "entities": "^7.0.1",
     "fast-xml-parser": "^5.12.1",
     "fastify": "^5.12.9",
+    "jose": "^6.3.1",
     "knex": "^3.3.0",
     "objection": "^3.9.6",
     "sanitize-html": "^2.18.2"

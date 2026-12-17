@@ -1,4 +1,5 @@
 import { buildApp } from "#src/app";
+import { createAuthEnv } from "#src/config/testing/auth-env.fixture";
 import { createTemporaryDatabase } from "#src/shared/database/testing/temporary-database.fixture";
 import type { FastifyInstance } from "fastify";
 import { once } from "node:events";
@@ -25,6 +26,7 @@ describe("GET /api/catalog", () => {
 
     async function startApp(env: NodeJS.ProcessEnv = {}) {
         const built = await buildApp({
+            ...createAuthEnv(),
             CATALOG_MODE: "local",
             LOG_LEVEL: "silent",
             NODE_ENV: "test",
