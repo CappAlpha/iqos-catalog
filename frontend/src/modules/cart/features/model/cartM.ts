@@ -9,8 +9,9 @@ import {
 } from "mobx";
 
 import {
-  refreshCatalog,
-  type TCatalogResult,
+  fetchCatalogAvailability,
+  type TCatalogAvailability,
+  type TCatalogLookup,
   type TProduct,
 } from "@/modules/catalog";
 import { safeApiError, type ApiError } from "@/shared/api";
@@ -21,8 +22,11 @@ import { showToast } from "@/shared/lib/showToast";
 import type { TCreateOrder } from "../api/createOrder";
 import {
   cartItemKey,
+  getCatalogLookup,
   matchCartProduct,
   toCartProduct,
+  wasCartProductChecked,
+  type ICartCatalog,
 } from "../lib/cart-catalog.util";
 import {
   CartStorage,
@@ -81,10 +85,11 @@ export class CartM {
   isInitialized = false;
   isLoadingStorage = false;
   storageError: string | null = null;
-  catalogSource: TCatalogResult["source"] | null = null;
+  catalogSource: TCatalogAvailability["source"] | null = null;
   catalogCanCheckout = false;
-  confirmedProducts: ReadonlyMap<string, TProduct> | null = null;
+  private catalog: ICartCatalog | null = null;
   isCheckingAvailability = false;
+  hasCatalogError = false;
   needsCatalogCheck = false;
   isWorking = false;
   isCheckoutDenied = false;
@@ -103,18 +108,21 @@ export class CartM {
   #undoGeneration = 0;
   #scope = createScope(null, null);
   #checkoutResult: TResolvedCheckout | null = null;
-  readonly #refreshCatalog: typeof refreshCatalog;
+  readonly #fetchAvailability: typeof fetchCatalogAvailability;
   readonly #storage: CartStorage;
 
-  constructor(refresh: typeof refreshCatalog, cartStorage: CartStorage) {
-    this.#refreshCatalog = refresh;
+  constructor(
+    fetchAvailability: typeof fetchCatalogAvailability,
+    cartStorage: CartStorage,
+  ) {
+    this.#fetchAvailability = fetchAvailability;
     this.#storage = cartStorage;
 
-    makeAutoObservable(
+    makeAutoObservable<this, "catalog">(
       this,
       {
         items: computed({ equals: compareShallow }),
-        confirmedProducts: observableRef,
+        catalog: observableRef,
       },
       { autoBind: true },
     );
@@ -254,6 +262,10 @@ export class CartM {
     this.isInitialized = false;
     this.isLoadingStorage = false;
     this.isCheckingAvailability = false;
+    this.hasCatalogError = false;
+    this.catalogCanCheckout = false;
+    this.catalogSource = null;
+    this.catalog = null;
     this.isWorking = false;
     this.isCheckoutDenied = false;
     this.needsCheckoutSync = false;
@@ -309,11 +321,7 @@ export class CartM {
         this.isInitialized = true;
       });
 
-      if (scope.ownerId && !this.pendingAttempt) {
-        await this.refreshAvailability();
-      } else if (this.confirmedProducts) {
-        runInAction(() => this.notifyUnavailableItems());
-      }
+      await this.checkStoredAvailability();
     } catch {
       if (scope === this.#scope)
         runInAction(() => {
@@ -339,6 +347,7 @@ export class CartM {
       if (scope !== this.#scope || this.isCartBusy) return;
 
       this.#needsStorageReconcile = false;
+      const previousLookup = this.catalogLookup;
       runInAction(() => {
         if (scope.stored && !isSameCartState(scope.stored, snapshot.cart)) {
           scope.editVersion += 1;
@@ -347,6 +356,11 @@ export class CartM {
           this.guestItems = snapshot.guest;
         }
       });
+      if (
+        JSON.stringify(previousLookup) !== JSON.stringify(this.catalogLookup)
+      ) {
+        await this.checkStoredAvailability();
+      }
     } catch {
       if (scope === this.#scope)
         showToast({
@@ -356,19 +370,27 @@ export class CartM {
     }
   };
 
-  syncCatalogAndNotify = (catalog: TCatalogResult) => {
+  private get catalogLookup() {
+    return getCatalogLookup([...this.items, ...this.guestItems]);
+  }
+
+  private applyCatalogAvailability(
+    catalog: TCatalogAvailability,
+    { variantIds, productIds }: TCatalogLookup,
+  ) {
     this.catalogSource = catalog.source;
     this.catalogCanCheckout = catalog.canCheckout;
     if (this.isReserveCatalog) return;
 
-    this.confirmedProducts = new Map(
-      catalog.products.map((product) => [product.variantId, product]),
-    );
+    this.catalog = {
+      products: new Map(
+        catalog.products.map((product) => [product.variantId, product]),
+      ),
+      checkedVariantIds: new Set(variantIds),
+      checkedProductIds: new Set(productIds),
+    };
     this.syncItemsWithCatalog();
-    if (this.isInitialized && !this.isCheckingAvailability) {
-      this.notifyUnavailableItems();
-    }
-  };
+  }
 
   private notifyUnavailableItems = () => {
     const unavailableItems = this.items.filter(
@@ -391,8 +413,21 @@ export class CartM {
     return this.checkCatalog(this.#scope);
   };
 
-  private async checkCatalog(scope: TCartScope) {
+  checkStoredAvailability = () => {
+    if (
+      !this.isInitialized ||
+      this.isCartBusy ||
+      this.pendingAttempt ||
+      (this.isEmpty && this.guestItems.length === 0)
+    )
+      return false;
+
+    return this.checkCatalog(this.#scope, false);
+  };
+
+  private async checkCatalog(scope: TCartScope, shouldRefresh = true) {
     this.isCheckingAvailability = true;
+    const lookup = this.catalogLookup;
     const before = new Map(
       this.availableItems.map((item) => [
         cartItemKey(item),
@@ -401,13 +436,24 @@ export class CartM {
     );
 
     try {
-      const catalog = await this.#refreshCatalog();
+      const catalog = await this.#fetchAvailability(
+        lookup,
+        scope.controller.signal,
+        shouldRefresh,
+      );
       if (scope !== this.#scope) return false;
       const hasChanges = runInAction(() => {
+        this.hasCatalogError = false;
+        this.applyCatalogAvailability(catalog, lookup);
         this.needsCatalogCheck = !catalog.canCheckout;
-        return catalog.canCheckout && this.markCatalogChanges(before);
+        if (!catalog.canCheckout) return false;
+        if (shouldRefresh) return this.markCatalogChanges(before);
+
+        this.notifyUnavailableItems();
+        return false;
       });
       if (catalog.canCheckout) return { catalog, hasChanges };
+      if (!shouldRefresh) return false;
 
       showToast({
         title: "Не удалось проверить наличие товаров",
@@ -422,12 +468,14 @@ export class CartM {
       if (scope !== this.#scope) return false;
       runInAction(() => {
         this.needsCatalogCheck = true;
+        this.hasCatalogError = true;
       });
-      showToast({
-        title: "Не удалось проверить наличие товаров",
-        type: "error",
-        description: "Оформление заказа временно недоступно",
-      });
+      if (shouldRefresh)
+        showToast({
+          title: "Не удалось проверить наличие товаров",
+          type: "error",
+          description: "Оформление заказа временно недоступно",
+        });
       return false;
     } finally {
       if (scope === this.#scope)
@@ -438,7 +486,7 @@ export class CartM {
   }
 
   private syncItemsWithCatalog = () => {
-    if (!this.confirmedProducts) return;
+    if (!this.catalog) return;
 
     const itemsByKey = this.combineItems(this.items);
     const items = Array.from(itemsByKey.values());
@@ -470,9 +518,14 @@ export class CartM {
   }
 
   private syncItemWithCatalog({ product, quantity }: TCartItem): TCartItem {
-    const match =
-      this.confirmedProducts &&
-      matchCartProduct(product, this.confirmedProducts);
+    const catalog = this.catalog;
+    if (
+      !catalog ||
+      (product.variantId === null && !wasCartProductChecked(product, catalog))
+    )
+      return { product, quantity };
+
+    const match = matchCartProduct(product, catalog.products);
     return { product: match ? toCartProduct(match) : product, quantity };
   }
 
@@ -481,17 +534,20 @@ export class CartM {
   }
 
   getItemAvailability = (item: TCartItem): TItemAvailability => {
-    if (!this.confirmedProducts) return "unconfirmed";
+    const catalog = this.catalog;
+    if (!catalog) return "unconfirmed";
 
-    const product = this.confirmedProducts.get(cartItemKey(item));
-    if (!product)
-      return this.isReserveCatalog ? "unconfirmed" : "needs-selection";
+    const product = catalog.products.get(cartItemKey(item));
+    if (product) return product.available ? "available" : "unavailable";
 
-    return product.available ? "available" : "unavailable";
+    return !this.isReserveCatalog &&
+      wasCartProductChecked(item.product, catalog)
+      ? "needs-selection"
+      : "unconfirmed";
   };
 
   getItemPriceMinor = (item: TCartItem) =>
-    this.confirmedProducts?.get(cartItemKey(item))?.unitPriceMinor;
+    this.catalog?.products.get(cartItemKey(item))?.unitPriceMinor;
 
   getCartItem = (productId: string) => {
     return this.items.find((item) => cartItemKey(item) === productId);
@@ -681,7 +737,7 @@ export class CartM {
     }
   };
 
-  addToCart = (product: TProduct) => {
+  addToCart = (product: TProduct, { isFromCheckoutCatalog = false } = {}) => {
     if (!this.canModify || !product.available) return;
 
     const { variantId } = product;
@@ -693,7 +749,16 @@ export class CartM {
     }
 
     this.startItemTransition(variantId, "add");
-    const confirmed = this.confirmedProducts?.get(variantId);
+    const confirmed = this.catalog?.products.get(variantId);
+    if (isFromCheckoutCatalog && !confirmed) {
+      const checkedProductIds = new Set(this.catalog?.checkedProductIds);
+      checkedProductIds.delete(product.productId);
+      this.catalog = {
+        products: new Map(this.catalog?.products).set(variantId, product),
+        checkedVariantIds: this.catalog?.checkedVariantIds ?? new Set(),
+        checkedProductIds,
+      };
+    }
     this.displayedItems.push({
       product: toCartProduct(confirmed ?? product),
       quantity: 1,
@@ -716,6 +781,7 @@ export class CartM {
       duration: UNDO_TRANSITION_MS,
     });
     this.displayedItems.push(updated);
+    if (!this.catalog?.products.has(key)) void this.checkStoredAvailability();
   }
 
   removeFromCart = (productId: string) => {
@@ -1085,4 +1151,7 @@ export class CartM {
   }
 }
 
-export const cartM = new CartM(refreshCatalog, new CartStorage(API_ORIGIN));
+export const cartM = new CartM(
+  fetchCatalogAvailability,
+  new CartStorage(API_ORIGIN),
+);

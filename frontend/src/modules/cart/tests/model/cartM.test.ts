@@ -1,11 +1,8 @@
-import { autorun } from "mobx";
-import { queryClient } from "mobx-tanstack-query/preset";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import {
-  catalogQuery,
-  watchCatalog,
-  type TCatalogResult,
+  type fetchCatalogAvailability,
+  type TCatalogAvailability,
   type TProduct,
 } from "@/modules/catalog";
 import { ApiError } from "@/shared/api";
@@ -22,7 +19,6 @@ import type { TOrderReceipt } from "../../features/model/types";
 const mocks = vi.hoisted(() => ({
   get: vi.fn<(key: string) => Promise<{ value: string | null }>>(),
   set: vi.fn<(key: string, value: string) => Promise<void>>(),
-  fetchCatalog: vi.fn<() => Promise<TCatalogResult>>(),
   toast: vi.fn<typeof showToast>(),
   send: vi.fn<TCreateOrder>(),
 }));
@@ -30,9 +26,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../features/lib/getStorage", async (importOriginal) => ({
   ...(await importOriginal<{ withCartLock: typeof withCartLock }>()),
   storage: mocks,
-}));
-vi.mock("@/modules/catalog/features/api/fetchCatalog", () => ({
-  fetchCatalog: mocks.fetchCatalog,
 }));
 vi.mock("@/shared/lib/showToast", () => ({ showToast: mocks.toast }));
 
@@ -55,15 +48,14 @@ const block = {
   name: "Стики, блок",
   unitPriceMinor: 200000,
 };
-const local: TCatalogResult = {
+const local: TCatalogAvailability = {
   products: [block, pack],
-  categories: [],
   source: "local",
   canCheckout: true,
   fetchedAt: 1,
   catalogVersion: "c1_test",
 };
-const reserve: TCatalogResult = {
+const reserve: TCatalogAvailability = {
   ...local,
   source: "reserve",
   canCheckout: false,
@@ -88,14 +80,18 @@ const readStoredCart = (value: string | null) => {
 
 const makeCart = (stand: string = origin) => {
   const refresh = vi
-    .fn<() => Promise<TCatalogResult>>()
-    .mockResolvedValue(local);
+    .fn<typeof fetchCatalogAvailability>()
+    .mockImplementation(({ variantIds, productIds }) =>
+      Promise.resolve({
+        ...local,
+        products: local.products.filter(
+          ({ variantId, productId }) =>
+            variantIds.includes(variantId) || productIds.includes(productId),
+        ),
+      }),
+    );
   const store = new CartStorage(stand);
-  const cart = new CartM(async () => {
-    const catalog = await refresh();
-    cart.syncCatalogAndNotify(catalog);
-    return catalog;
-  }, store);
+  const cart = new CartM(refresh, store);
   const signIn = async (ownerId = "owner-a") => {
     cart.setOwner(ownerId, mocks.send);
     await vi.waitFor(() => {
@@ -128,43 +124,35 @@ afterEach(() => {
 });
 
 it("сверяет корзину по исходному ID и полному названию при прямом открытии", async () => {
-  mocks.fetchCatalog.mockResolvedValue(local);
-  const { cart } = makeCart();
+  const { cart, refresh } = makeCart();
   await cart.loadStore();
 
-  expect(cart.hasAvailableItems).toBe(false);
-  expect(cart.totalPriceMinor).toBe(0);
-
-  const stopWatching = watchCatalog(cart.syncCatalogAndNotify);
-  const stopObserving = autorun(() => void catalogQuery.isFetching);
-  try {
-    await vi.waitFor(() => expect(cart.totalPriceMinor).toBe(42030));
-    expect(mocks.fetchCatalog).toHaveBeenCalledTimes(1);
-    expect(cart.getCartItem(pack.variantId)).toMatchObject({
-      quantity: 2,
-      product: { name: pack.name },
-    });
-    expect(cart.getCartItem(block.variantId)).toBeUndefined();
-    expect(cart.catalogSource).toBe("local");
-    await vi.waitFor(() => {
-      const stored = mocks.set.mock.lastCall?.[1] ?? "";
-      expect(JSON.parse(stored)).toMatchObject({
-        version: 2,
-        stands: {
-          [origin]: {
-            guest: {
-              items: [{ product: { variantId: pack.variantId }, quantity: 2 }],
-            },
+  expect(cart.totalPriceMinor).toBe(42030);
+  expect(refresh).toHaveBeenCalledExactlyOnceWith(
+    { variantIds: [], productIds: [pack.productId] },
+    expect.any(AbortSignal),
+    false,
+  );
+  expect(cart.getCartItem(pack.variantId)).toMatchObject({
+    quantity: 2,
+    product: { name: pack.name },
+  });
+  expect(cart.getCartItem(block.variantId)).toBeUndefined();
+  expect(cart.catalogSource).toBe("local");
+  await vi.waitFor(() => {
+    const stored = mocks.set.mock.lastCall?.[1] ?? "";
+    expect(JSON.parse(stored)).toMatchObject({
+      version: 2,
+      stands: {
+        [origin]: {
+          guest: {
+            items: [{ product: { variantId: pack.variantId }, quantity: 2 }],
           },
         },
-      });
-      expect(stored).not.toContain("price");
+      },
     });
-  } finally {
-    stopObserving();
-    stopWatching();
-    queryClient.clear();
-  }
+    expect(stored).not.toContain("price");
+  });
 });
 
 it("сохраняет количество неоднозначных и исчезнувших позиций для повторного выбора", async () => {
@@ -185,7 +173,6 @@ it("сохраняет количество неоднозначных и исч
     ]),
   );
   const { cart } = makeCart();
-  cart.syncCatalogAndNotify(local);
   await cart.loadStore();
 
   expect(
@@ -197,15 +184,61 @@ it("сохраняет количество неоднозначных и исч
   expect(cart.hasAvailableItems).toBe(false);
 });
 
+it("перепроверяет старый ID из другой вкладки, если раньше был запрошен только один вариант", async () => {
+  readStoredCart(
+    JSON.stringify({ version: 1, items: [{ product: pack, quantity: 1 }] }),
+  );
+  const { cart, refresh } = makeCart();
+  await cart.loadStore();
+  expect(cart.getCartItem(pack.variantId)?.quantity).toBe(1);
+
+  readStoredCart(
+    JSON.stringify([
+      { product: { id: pack.productId, name: pack.name }, quantity: 3 },
+    ]),
+  );
+  await cart.onStorageChange({ key: CART_STORAGE_KEY });
+
+  expect(refresh).toHaveBeenLastCalledWith(
+    { variantIds: [], productIds: [pack.productId] },
+    expect.any(AbortSignal),
+    false,
+  );
+  expect(cart.getCartItem(pack.variantId)).toBeUndefined();
+  expect(cart.items[0]?.quantity).toBe(3);
+  expect(cart.getItemAvailability(cart.items[0])).toBe("needs-selection");
+});
+
+it("просит выбрать вариант заново только после ответа каталога по этой позиции", async () => {
+  readStoredCart(
+    JSON.stringify({ version: 1, items: [{ product: pack, quantity: 1 }] }),
+  );
+  const { cart, refresh } = makeCart();
+  await cart.loadStore();
+
+  refresh.mockRejectedValueOnce(new Error("Catalog is offline"));
+  readStoredCart(
+    JSON.stringify({ version: 1, items: [{ product: block, quantity: 1 }] }),
+  );
+  await cart.onStorageChange({ key: CART_STORAGE_KEY });
+
+  expect(cart.getItemAvailability(cart.items[0])).toBe("unconfirmed");
+
+  refresh.mockResolvedValueOnce({ ...local, products: [] });
+  await cart.refreshAvailability();
+
+  expect(cart.getItemAvailability(cart.items[0])).toBe("needs-selection");
+});
+
 it("сопоставляет старый ID без originalId только с единственным предложением", async () => {
   readStoredCart(
     JSON.stringify([
       { product: { id: pack.productId, name: pack.name }, quantity: 5 },
     ]),
   );
-  const { cart } = makeCart();
+  const { cart, refresh } = makeCart();
+  refresh.mockResolvedValueOnce({ ...local, products: [pack] });
   await cart.loadStore();
-  cart.syncCatalogAndNotify({ ...local, products: [pack] });
 
   expect(cart.getCartItem(pack.variantId)?.quantity).toBe(5);
 });
@@ -216,9 +249,9 @@ it("сохраняет старую позицию для повторного �
       { product: { id: pack.productId, name: pack.name }, quantity: 5 },
     ]),
   );
-  const { cart } = makeCart();
+  const { cart, refresh } = makeCart();
+  refresh.mockResolvedValueOnce({ ...local, products: [block] });
   await cart.loadStore();
-  cart.syncCatalogAndNotify({ ...local, products: [block] });
 
   expect(cart.getCartItem(block.variantId)).toBeUndefined();
   expect(cart.items[0]?.quantity).toBe(5);
@@ -249,11 +282,9 @@ it("сохраняет более позднее изменение количе
     savedCart = value;
   });
   const { cart } = makeCart();
-  cart.syncCatalogAndNotify(local);
   await cart.loadStore();
   await vi.waitFor(() => expect(mocks.set).toHaveBeenCalledTimes(1));
 
-  cart.syncCatalogAndNotify(local);
   cart.setQuantity(pack.variantId, 6);
   expect(mocks.set).toHaveBeenCalledTimes(1);
   firstWrite.resolve();
@@ -307,7 +338,6 @@ it("игнорирует повторную загрузку, пока хран�
 it("сохраняет подтверждённые цены и количество на резерве и сверяет их после восстановления", async () => {
   const { cart, refresh } = makeCart();
   await cart.loadStore();
-  cart.syncCatalogAndNotify(local);
   refresh.mockResolvedValueOnce(reserve);
 
   await cart.refreshAvailability();
@@ -328,19 +358,18 @@ it("сохраняет подтверждённые цены и количест
 it("восстанавливает версию корзины после перезапуска только с подтверждённой ценой", async () => {
   const first = makeCart().cart;
   await first.loadStore();
-  first.syncCatalogAndNotify(local);
   await vi.waitFor(() =>
     expect(mocks.set.mock.lastCall?.[1]).toContain(pack.variantId),
   );
 
   readStoredCart(mocks.set.mock.lastCall?.[1] ?? null);
-  const second = makeCart().cart;
-  second.syncCatalogAndNotify(reserve);
+  const { cart: second, refresh } = makeCart();
+  refresh.mockResolvedValueOnce(reserve);
   await second.loadStore();
   expect(second.getCartItem(pack.variantId)?.quantity).toBe(2);
   expect(second.totalPriceMinor).toBe(0);
 
-  second.syncCatalogAndNotify(local);
+  await second.refreshAvailability();
   expect(second.totalPriceMinor).toBe(42030);
 });
 
@@ -372,7 +401,7 @@ it("ждёт нового подтверждения при изменении �
   const { cart, signIn, refresh } = makeCart();
   await signIn();
   await cart.transferGuestItems();
-  const changed: TCatalogResult = {
+  const changed: TCatalogAvailability = {
     ...local,
     catalogVersion: "new-version",
     products: [{ ...pack, unitPriceMinor: 23025 }, block],
@@ -496,15 +525,13 @@ it("при смене владельца отменяет запрос и игн
 
 it("сохраняет недоступные и добавленные позиции, вычитая только отправленное количество", async () => {
   const { cart, signIn, refresh, store } = makeCart();
+  refresh.mockResolvedValue({
+    ...local,
+    products: [pack, { ...block, available: false }],
+  });
   await signIn();
   await cart.transferGuestItems();
   cart.addToCart(block);
-  const catalog = {
-    ...local,
-    products: [pack, { ...block, available: false }],
-  };
-  cart.syncCatalogAndNotify(catalog);
-  refresh.mockResolvedValue(catalog);
   mocks.send.mockImplementationOnce(async (ownerId) => {
     await store.access(ownerId, ({ cart, guest }) => ({
       guest,
@@ -571,7 +598,6 @@ it("в двух вкладках переносит гостевые товар�
 it("завершает анимацию удаления и восстанавливает прежнее количество по ключу варианта", async () => {
   const { cart } = makeCart();
   await cart.loadStore();
-  cart.syncCatalogAndNotify(local);
   cart.removeFromCart(pack.variantId);
 
   await vi.advanceTimersByTimeAsync(399);
@@ -582,5 +608,21 @@ it("завершает анимацию удаления и восстанавл
   expect(cart.displayedItems).toHaveLength(0);
   mocks.toast.mock.lastCall?.[0].action?.();
 
+  expect(cart.getCartItem(pack.variantId)?.quantity).toBe(2);
+});
+
+it("снова подтверждает цену при отмене удаления после сверки оставшихся товаров", async () => {
+  const { cart } = makeCart();
+  await cart.loadStore();
+  cart.addToCart(block, { isFromCheckoutCatalog: true });
+  await vi.runAllTimersAsync();
+  cart.removeFromCart(pack.variantId);
+  await vi.runAllTimersAsync();
+  const undo = mocks.toast.mock.lastCall?.[0].action;
+  await cart.refreshAvailability();
+
+  undo?.();
+
+  await vi.waitFor(() => expect(cart.totalPriceMinor).toBe(242030));
   expect(cart.getCartItem(pack.variantId)?.quantity).toBe(2);
 });

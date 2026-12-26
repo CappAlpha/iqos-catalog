@@ -9,7 +9,7 @@ const normalizeSort = (value: string | null): TSortKey => {
 
 const normalizePage = (value: string | null) => {
   const page = Number.parseInt(value ?? "", 10);
-  return page >= 1 ? page : CATALOG_DEFAULT.page;
+  return Number.isSafeInteger(page) && page >= 1 ? page : CATALOG_DEFAULT.page;
 };
 
 const parseCategoryIds = (value: string | null): string[] =>

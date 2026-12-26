@@ -103,9 +103,13 @@ describe("API оформления и личной истории заказов
     }
 
     async function fromCatalog(): Promise<ICreateOrderRequest> {
-        const response = await built.app.inject("/api/catalog");
+        const response = await built.app.inject("/api/catalog?sort=priceAsc");
         expect(response.statusCode).toBe(200);
-        const { products, catalogVersion } = response.json<{ products: IProduct[]; catalogVersion: string }>();
+        const { groups, catalogVersion } = response.json<{
+            groups: { variants: IProduct[] }[];
+            catalogVersion: string;
+        }>();
+        const products = groups.flatMap(({ variants }) => variants);
         return {
             requestId: randomUUID(),
             catalogVersion,

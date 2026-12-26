@@ -33,29 +33,18 @@ export const useCatalogUrlSync = () => {
       () => ({
         categoryIds: catalogM.selectedCategoriesQuery,
         sort: catalogM.sort,
-        page: catalogM.page,
-        isSuccess: catalogM.catalogQuery.isSuccess,
-        totalPages: catalogM.totalPages,
+        page:
+          catalogM.catalogQuery.isSuccess &&
+          !catalogM.catalogQuery.isPlaceholderData
+            ? catalogM.safePage
+            : catalogM.page,
         navigationPending: isNavigationPending(),
       }),
-      ({
-        categoryIds,
-        sort,
-        page,
-        isSuccess,
-        totalPages,
-        navigationPending,
-      }) => {
+      ({ categoryIds, sort, page, navigationPending }) => {
         if (
-          !isSuccess ||
           navigationPending ||
           createPath(window.location) !== committedHref
         ) {
-          return;
-        }
-
-        if (page > totalPages) {
-          catalogM.setPage(totalPages);
           return;
         }
 

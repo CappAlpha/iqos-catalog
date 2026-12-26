@@ -6,6 +6,7 @@ import { cartM } from "@/modules/cart";
 import { Button } from "@/shared/ui/Button";
 import { CounterBtns } from "@/shared/ui/CounterBtns";
 
+import { catalogM } from "../../model/catalogM";
 import type { TProduct } from "../../model/types";
 
 import s from "./AddCartButton.module.scss";
@@ -78,7 +79,12 @@ export const AddCartButton = observer(
         <Button
           className={buttonClassName}
           loading={!canModify || isAddLoading}
-          onClick={() => addToCart(selectedProduct)}
+          onClick={() =>
+            addToCart(selectedProduct, {
+              isFromCheckoutCatalog:
+                catalogM.catalogQuery.data?.canCheckout ?? false,
+            })
+          }
           disabled={!canModify || isPending}
         >
           {addLabel}

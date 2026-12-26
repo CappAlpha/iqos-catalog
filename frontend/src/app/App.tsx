@@ -13,7 +13,6 @@ import {
   OrdersContext,
   OrdersModel,
 } from "@/modules/cart";
-import { watchCatalog } from "@/modules/catalog";
 import { API_ORIGIN, IQOS_ORIGIN } from "@/shared/config/env";
 import { IS_ANDROID, IS_CAPACITOR } from "@/shared/config/platform";
 import { useVh } from "@/shared/hooks/useVh";
@@ -48,7 +47,6 @@ const App = () => {
   useEffect(checkForAndroidUpdate, []);
   useEffect(() => watchAuth(authM, API_ORIGIN, IS_ANDROID), []);
   useEffect(() => {
-    const unsubscribe = watchCatalog(cartM.syncCatalogAndNotify);
     const stopWatchingOwner = reaction(
       () => authM.user?.id ?? null,
       (ownerId) => {
@@ -66,7 +64,6 @@ const App = () => {
     void cartM.loadStore();
     window.addEventListener("storage", cartM.onStorageChange);
     return () => {
-      unsubscribe();
       stopWatchingOwner();
       stopWatchingOrders();
       ordersM.setOwner(null);

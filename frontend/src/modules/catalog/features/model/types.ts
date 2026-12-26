@@ -11,16 +11,6 @@ export interface IFilterGroup {
   }>;
 }
 
-export type TCategory = {
-  id: string;
-  title: string;
-  parentId: string | null;
-};
-
-export type TMergedCategory = Pick<TCategory, "id" | "title"> & {
-  ids: string[];
-};
-
 export type TProduct = {
   productId: string;
   variantId: string;
@@ -42,11 +32,25 @@ export interface IProductGroup {
   variants: (TProduct & { variantLabel: string })[];
 }
 
-export type TCatalogResult = {
-  categories: TCategory[];
-  products: TProduct[];
+export type TCatalogMetadata = {
   source: "local" | "primary" | "reserve";
   canCheckout: boolean;
   catalogVersion: string;
   fetchedAt: number;
 };
+
+export type TCatalogPage = TCatalogMetadata & {
+  groups: IProductGroup[];
+  categoryFilters: IFilterGroup[];
+  pagination: { page: number; total: number; totalPages: number };
+};
+
+export type TCatalogPageRequest = {
+  page: number;
+  sort: TSortKey;
+  categories: string;
+};
+
+export type TCatalogLookup = { variantIds: string[]; productIds: string[] };
+
+export type TCatalogAvailability = TCatalogMetadata & { products: TProduct[] };

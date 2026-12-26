@@ -1,14 +1,6 @@
 import { makeAutoObservable, observable, runInAction } from "mobx";
 
-import {
-  buildCategoryFilters,
-  buildChildrenMap,
-  collectCategoryIdsWithDescendants,
-  mergeCategoriesByTitle,
-} from "../lib/catalog-categories.util";
-import { getComparator } from "../lib/comparators";
-import { buildProductGroups } from "../lib/product-groups.util";
-import { catalogQuery } from "./catalog-query";
+import { createCatalogQuery } from "./catalog-query";
 import { CATALOG_DEFAULT } from "./constants";
 import type { IProductGroup, TSortKey } from "./types";
 
@@ -39,24 +31,26 @@ class CatalogM {
   pendingCategoryIds = observable.set<string>();
   sort: TSortKey = CATALOG_DEFAULT.sort;
   page = CATALOG_DEFAULT.page;
-  pageSize = CATALOG_DEFAULT.pageSize;
-
   isTransitioning = false;
   #transitionTimer: ReturnType<typeof setTimeout> | null = null;
 
-  readonly catalogQuery = catalogQuery;
+  readonly #listing: ReturnType<typeof createCatalogQuery>;
 
   constructor() {
     makeAutoObservable(this);
+
+    this.#listing = createCatalogQuery(() => ({
+      page: this.page,
+      sort: this.sort,
+      categories: this.selectedCategoriesQuery,
+    }));
   }
 
-  get categories() {
-    return this.catalogQuery.data?.categories ?? [];
+  get catalogQuery() {
+    return this.#listing.query;
   }
 
-  get products() {
-    return this.catalogQuery.data?.products ?? [];
-  }
+  refreshCatalog = () => this.#listing.refresh();
 
   get isReserveCatalog() {
     return this.catalogQuery.data?.source === "reserve";
@@ -66,82 +60,34 @@ class CatalogM {
     return this.catalogQuery.data?.source === "local";
   }
 
-  private get childrenMap() {
-    return buildChildrenMap(this.categories);
-  }
-
-  private get groupedCategories() {
-    return mergeCategoriesByTitle(this.categories);
-  }
-
   get categoryFilters() {
-    return buildCategoryFilters(
-      this.categories,
-      this.groupedCategories,
-      this.childrenMap,
-      this.products,
-    );
-  }
-
-  private get baseProductGroups() {
-    return buildProductGroups(this.products);
-  }
-
-  get filteredProductGroups(): IProductGroup[] {
-    if (this.selectedCategoryIds.size === 0) return this.baseProductGroups;
-
-    const matchingCategoryIds = this.groupedCategories.flatMap(({ ids }) =>
-      ids.some((id) => this.selectedCategoryIds.has(id)) ? ids : [],
-    );
-
-    const allowedCategoryIds = collectCategoryIdsWithDescendants(
-      matchingCategoryIds,
-      this.childrenMap,
-    );
-
-    return this.baseProductGroups.flatMap((group) => {
-      const variants = group.variants.filter(({ categoryId }) =>
-        allowedCategoryIds.has(categoryId),
-      );
-      if (variants.length === 0) return [];
-      return [{ ...group, variants }];
-    });
-  }
-
-  get sortedProductGroups(): IProductGroup[] {
-    const compare = getComparator(this.sort);
-    return this.filteredProductGroups.toSorted((a, b) => {
-      const aIsUnavailable = this.isFullyUnavailable(a);
-      const bIsUnavailable = this.isFullyUnavailable(b);
-      if (aIsUnavailable !== bIsUnavailable) return aIsUnavailable ? 1 : -1;
-
-      return compare(a.variants[0], b.variants[0]);
-    });
-  }
-
-  private isFullyUnavailable(group: IProductGroup) {
-    return group.variants.every(({ available }) => !available);
+    return this.catalogQuery.data?.categoryFilters ?? [];
   }
 
   get pagedProductGroups(): IProductGroup[] {
-    const start = (this.safePage - 1) * this.pageSize;
-    return this.sortedProductGroups.slice(start, start + this.pageSize);
-  }
-
-  get totalCount() {
-    return this.filteredProductGroups.length;
+    return this.catalogQuery.isPlaceholderData
+      ? []
+      : (this.catalogQuery.data?.groups ?? []);
   }
 
   get totalPages() {
-    return Math.max(1, Math.ceil(this.totalCount / this.pageSize));
+    return (
+      this.catalogQuery.data?.pagination.totalPages ?? CATALOG_DEFAULT.page
+    );
   }
 
   get safePage() {
-    return Math.min(Math.max(this.page, 1), this.totalPages);
+    if (this.catalogQuery.isPlaceholderData)
+      return Math.min(this.page, this.totalPages);
+    return this.catalogQuery.data?.pagination.page ?? CATALOG_DEFAULT.page;
   }
 
   get showSkeleton() {
-    return this.catalogQuery.isLoading || this.isTransitioning;
+    return (
+      this.isLoading ||
+      this.catalogQuery.isPlaceholderData ||
+      this.isTransitioning
+    );
   }
 
   get error() {
@@ -153,11 +99,7 @@ class CatalogM {
   }
 
   get isEmpty() {
-    return (
-      this.catalogQuery.data !== undefined &&
-      !this.showSkeleton &&
-      this.totalCount === 0
-    );
+    return !this.showSkeleton && this.catalogQuery.data?.pagination.total === 0;
   }
 
   get isAnyFilterSelected() {
@@ -165,7 +107,7 @@ class CatalogM {
   }
 
   get skeletonCount() {
-    return this.totalCount > 0 ? this.pagedProductGroups.length : this.pageSize;
+    return this.pagedProductGroups.length || CATALOG_DEFAULT.pageSize;
   }
 
   get selectedCategoriesQuery(): string {
@@ -243,6 +185,7 @@ class CatalogM {
   };
 
   setPage = (page: number) => {
+    if (this.page === page) return;
     this.startGridTransition();
     this.page = page;
   };

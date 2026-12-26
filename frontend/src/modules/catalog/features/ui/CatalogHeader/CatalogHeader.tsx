@@ -2,7 +2,6 @@ import { observer } from "mobx-react-lite";
 
 import { Button } from "@/shared/ui/Button";
 
-import { refreshCatalog } from "../../model/catalog-query";
 import { catalogM } from "../../model/catalogM";
 import { CatalogToolbar } from "../CatalogToolbar";
 
@@ -13,7 +12,13 @@ interface IProps {
 }
 
 export const CatalogHeader = observer(({ onScrollToTop }: IProps) => {
-  const { error, isLocalCatalog, isReserveCatalog, catalogQuery } = catalogM;
+  const {
+    error,
+    isLocalCatalog,
+    isReserveCatalog,
+    catalogQuery,
+    refreshCatalog,
+  } = catalogM;
   const hasCachedCatalog = catalogQuery.data !== undefined;
   const showRetry = isReserveCatalog || (hasCachedCatalog && error !== null);
 

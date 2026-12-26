@@ -7,6 +7,7 @@ type TWebAuthAction = "login" | "register" | "refresh" | "logout";
 type TApiPath =
   | `/api/auth/${TWebAuthAction | "me" | "logout-all"}`
   | "/api/catalog"
+  | "/api/catalog/availability"
   | "/api/orders";
 
 const fetchApiResponse: typeof fetch = async (input, init) => {
@@ -42,14 +43,38 @@ export class ApiClient {
     this.origin = parseApiOrigin(origin ?? undefined);
   }
 
-  catalog(signal: AbortSignal, shouldRefresh: boolean): Promise<unknown> {
+  catalog(
+    params: { page: number; sort: string; cat: string | undefined },
+    signal: AbortSignal,
+    shouldRefresh: boolean,
+  ): Promise<unknown> {
     return this.request(
       this.withoutCookies,
       "/api/catalog",
       {
         method: "GET",
-        params: shouldRefresh ? { refresh: "1" } : undefined,
+        params: { ...params, refresh: shouldRefresh ? "1" : undefined },
         signal,
+        timeout: 30_000,
+      },
+      200,
+    );
+  }
+
+  catalogAvailability(
+    data: object,
+    signal: AbortSignal,
+    shouldRefresh: boolean,
+  ): Promise<unknown> {
+    return this.request(
+      this.withoutCookies,
+      "/api/catalog/availability",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        params: { refresh: shouldRefresh ? "1" : undefined },
+        signal,
+        data,
         timeout: 30_000,
       },
       200,

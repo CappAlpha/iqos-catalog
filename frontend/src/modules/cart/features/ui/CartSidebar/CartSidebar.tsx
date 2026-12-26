@@ -2,7 +2,6 @@ import clsx from "clsx";
 import { observer } from "mobx-react-lite";
 
 import { authFormRoute, useAuth } from "@/modules/auth";
-import { catalogQuery } from "@/modules/catalog";
 import { ROUTES } from "@/shared/config/routes";
 import { formatPriceMinor } from "@/shared/lib/formatPrice";
 import { pluralize } from "@/shared/lib/pluralize";
@@ -18,6 +17,7 @@ export const CartSidebar = observer(() => {
     totalPriceMinor,
     uniqueItemsCount,
     totalItems,
+    canCheckout,
     isCartUpdating,
     isCheckingAvailability,
     isReserveCatalog,
@@ -25,9 +25,9 @@ export const CartSidebar = observer(() => {
     refreshAvailability,
     needsCatalogCheck,
     checkoutLimitMessage,
+    hasCatalogError,
   } = cartM;
 
-  const { isFetching, isError } = catalogQuery;
   const priceText = formatPriceMinor(totalPriceMinor);
   const pluralizeItems = pluralize("товар", "товара", "товаров");
   const isPending = cartM.pendingAttempt !== null;
@@ -36,8 +36,7 @@ export const CartSidebar = observer(() => {
     auth.view.status === "expired" ||
     auth.view.status === "blocked";
   const showRetry =
-    !isPending && (isReserveCatalog || isError || needsCatalogCheck);
-  const canCheckout = cartM.canCheckout && !isError && !isFetching;
+    !isPending && (isReserveCatalog || hasCatalogError || needsCatalogCheck);
 
   return (
     <aside className={s.sidebar}>
@@ -72,8 +71,10 @@ export const CartSidebar = observer(() => {
             </span>{" "}
           </p>
         </div>
-        {catalogSource === "local" && !isError && <p>Тестовый каталог.</p>}
-        {isError && <p>Не удалось проверить цены и наличие.</p>}
+        {catalogSource === "local" && !hasCatalogError && (
+          <p>Тестовый каталог.</p>
+        )}
+        {hasCatalogError && <p>Не удалось проверить цены и наличие.</p>}
         {isReserveCatalog && (
           <p>Оформление недоступно при резервном каталоге.</p>
         )}
@@ -115,7 +116,7 @@ export const CartSidebar = observer(() => {
           <Button
             className={s.checkoutBtn}
             onClick={refreshAvailability}
-            loading={isFetching || isCheckingAvailability}
+            loading={isCheckingAvailability}
           >
             Проверить каталог
           </Button>
@@ -124,7 +125,7 @@ export const CartSidebar = observer(() => {
             className={s.checkoutBtn}
             onClick={cartM.checkout}
             disabled={!canCheckout}
-            loading={isFetching || isCheckingAvailability || cartM.isWorking}
+            loading={isCheckingAvailability || cartM.isWorking}
           >
             Оформить заказ
           </Button>

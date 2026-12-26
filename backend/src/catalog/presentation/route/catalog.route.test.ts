@@ -1,7 +1,9 @@
 import { buildApp } from "#src/app";
+import type { ICatalogPage, ICatalogAvailability } from "#src/catalog/domain/type/catalog.type";
 import { createAuthEnv } from "#src/config/testing/auth-env.fixture";
 import { createTemporaryDatabase } from "#src/shared/database/testing/temporary-database.fixture";
 import type { FastifyInstance } from "fastify";
+import { ok } from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { RequestListener, Server } from "node:http";
@@ -56,7 +58,7 @@ describe("GET /api/catalog", () => {
         upstream = undefined;
     });
 
-    it("возвращает полный локальный каталог по JSON Schema без кеширования у клиента", async () => {
+    it("возвращает по 12 групп из локального каталога и общие данные пагинации", async () => {
         const { app } = await startApp();
 
         const response = await app.inject("/api/catalog");
@@ -64,30 +66,78 @@ describe("GET /api/catalog", () => {
         expect(response.statusCode).toBe(200);
         expect(response.headers["cache-control"]).toBe("no-store");
         expect(response.headers.etag).toBeUndefined();
-        const catalog: unknown = response.json();
+        const catalog = response.json<ICatalogPage>();
         expect(catalog).toMatchObject({
             source: "local",
             canCheckout: true,
             catalogVersion: "c1_bdcbcfc385ed6e5dbc44e9cca60fe1b049377920ee6da9714cef5dc1c9003b83",
         });
         expect(catalog).toHaveProperty("fetchedAt", expect.any(Number));
-        expect(catalog).toHaveProperty("products.length", 259);
-        expect(catalog).toHaveProperty("categories.length", 36);
+        const second = (await app.inject("/api/catalog?page=2")).json<ICatalogPage>();
+        const last = (await app.inject("/api/catalog?page=999")).json<ICatalogPage>();
+
+        expect(catalog.pagination.page).toBe(1);
+        expect(catalog.pagination.total).toBeGreaterThan(24);
+        expect(second.pagination).toEqual({ ...catalog.pagination, page: 2 });
+        expect(catalog.groups).toHaveLength(12);
+        expect(second.groups).toHaveLength(12);
+        expect(second.groups.some(({ id }) => catalog.groups.some((group) => group.id === id))).toBe(false);
+        expect(second.categoryFilters).toEqual(catalog.categoryFilters);
+        expect(last.pagination.page).toBe(catalog.pagination.totalPages);
+        expect(last.groups).toHaveLength(catalog.pagination.total - (last.pagination.page - 1) * 12);
+        expect(catalog).not.toHaveProperty("products");
         expect(catalog).not.toHaveProperty("productsByVariantId");
     });
 
-    it.each(["?refresh=", "?refresh=true", "?refresh=2", "?refresh=1&refresh=1", "?extra=1"])(
-        "возвращает 400 для недопустимых параметров %s",
-        async (query) => {
-            const { app } = await startApp();
+    it.each([
+        "?refresh=",
+        "?refresh=true",
+        "?refresh=2",
+        "?refresh=1&refresh=1",
+        "?extra=1",
+        "?page=0",
+        "?page=1.5",
+        "?page=9007199254740992",
+        "?page=1&page=2",
+        "?sort=random",
+        "?cat=1,,2",
+    ])("возвращает 400 для недопустимых параметров %s", async (query) => {
+        const { app } = await startApp();
 
-            const response = await app.inject(`/api/catalog${query}`);
+        const response = await app.inject(`/api/catalog${query}`);
 
-            expect(response.statusCode).toBe(400);
-            expect(response.json()).toHaveProperty("error.code", "VALIDATION_ERROR");
-            expect(response.json()).toHaveProperty("error.traceId", expect.any(String));
-        },
-    );
+        expect(response.statusCode).toBe(400);
+        expect(response.json()).toHaveProperty("error.code", "VALIDATION_ERROR");
+        expect(response.json()).toHaveProperty("error.traceId", expect.any(String));
+    });
+
+    it("проверяет цены и наличие по выбранным позициям вне открытой страницы", async () => {
+        const { app, catalog } = await startApp();
+        const first = (await app.inject("/api/catalog")).json<ICatalogPage>();
+        const last = (await app.inject("/api/catalog?page=999")).json<ICatalogPage>();
+        const [variant] = last.groups.at(-1)?.variants ?? [];
+        ok(variant);
+        expect(first.groups.flatMap(({ variants }) => variants).map(({ variantId }) => variantId)).not.toContain(
+            variant.variantId,
+        );
+
+        const response = await app.inject({
+            method: "POST",
+            url: "/api/catalog/availability",
+            payload: { variantIds: [variant.variantId, `v1_${"0".repeat(64)}`], productIds: ["BV004454"] },
+        });
+        const snapshot = await catalog.getCatalog();
+        const expected = snapshot?.response.products.filter(
+            ({ variantId, productId }) => variantId === variant.variantId || productId === "BV004454",
+        );
+
+        expect(response.statusCode).toBe(200);
+        expect(response.headers["cache-control"]).toBe("no-store");
+        const availability = response.json<ICatalogAvailability>();
+        expect(availability.products).toEqual(expected);
+        expect(availability.products.filter(({ productId }) => productId === "BV004454")).toHaveLength(2);
+        expect(availability.catalogVersion).toBe(first.catalogVersion);
+    });
 
     it("публикует резерв при отказе основного XML и восстанавливает основной через refresh", async () => {
         let body = "<broken>";
@@ -113,7 +163,7 @@ describe("GET /api/catalog", () => {
         expect(refreshed.json()).toMatchObject({
             source: "primary",
             canCheckout: true,
-            products: [{ productId: "primary", unitPriceMinor: 20 }],
+            groups: [{ variants: [{ productId: "primary", unitPriceMinor: 20 }] }],
         });
         expect(checkout?.response).toMatchObject({ source: "reserve", canCheckout: false });
         expect(nextView.json()).toMatchObject({ source: "reserve", canCheckout: false });

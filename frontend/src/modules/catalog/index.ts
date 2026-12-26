@@ -1,7 +1,8 @@
-export {
-  catalogQuery,
-  refreshCatalog,
-  watchCatalog,
-} from "./features/model/catalog-query";
+export { fetchCatalogAvailability } from "./features/api/fetchCatalog";
+export { isCatalogVariantId } from "./features/lib/catalog-variant-id.util";
 
-export type { TCatalogResult, TProduct } from "./features/model/types";
+export type {
+  TCatalogAvailability,
+  TCatalogLookup,
+  TProduct,
+} from "./features/model/types";

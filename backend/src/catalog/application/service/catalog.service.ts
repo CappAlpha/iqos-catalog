@@ -1,5 +1,13 @@
 import type { IFeedSource } from "#src/catalog/application/interface/feed-source.interface";
-import type { ICatalogSnapshot, TCatalogSource } from "#src/catalog/domain/type/catalog.type";
+import { CatalogListingModel } from "#src/catalog/domain/model/catalog-listing.model";
+import type {
+    ICatalogAvailability,
+    ICatalogLookup,
+    ICatalogPage,
+    ICatalogPageRequest,
+    ICatalogSnapshot,
+    TCatalogSource,
+} from "#src/catalog/domain/type/catalog.type";
 import { createCatalogVersion } from "#src/catalog/domain/util/catalog.util";
 
 type TCatalogSources =
@@ -9,6 +17,7 @@ export class CatalogService {
     private readonly sources: TCatalogSources;
     private readonly cacheTtlMs: number;
     private readonly now: () => number;
+    private readonly listings = new WeakMap<ICatalogSnapshot, CatalogListingModel>();
     private snapshot: ICatalogSnapshot | null = null;
     private pending: Promise<ICatalogSnapshot | null> | null = null;
 
@@ -34,6 +43,38 @@ export class CatalogService {
 
     public getForCheckout(): Promise<ICatalogSnapshot | null> {
         return this.getCatalog(true);
+    }
+
+    public async getPage(query: ICatalogPageRequest, shouldRefresh: boolean): Promise<ICatalogPage | null> {
+        const snapshot = await this.getCatalog(shouldRefresh);
+        if (!snapshot) return null;
+
+        const { products, categories, ...metadata } = snapshot.response;
+        let listing = this.listings.get(snapshot);
+        if (!listing) {
+            listing = new CatalogListingModel({ products, categories });
+            this.listings.set(snapshot, listing);
+        }
+        return { ...metadata, ...listing.getPage(query) };
+    }
+
+    public async getAvailability(query: ICatalogLookup, shouldRefresh: boolean): Promise<ICatalogAvailability | null> {
+        const snapshot = await this.getCatalog(shouldRefresh);
+        if (!snapshot) return null;
+
+        const { products, source, canCheckout, catalogVersion, fetchedAt } = snapshot.response;
+        const variantIds = new Set(query.variantIds);
+        const productIds = new Set(query.productIds);
+
+        return {
+            source,
+            canCheckout,
+            catalogVersion,
+            fetchedAt,
+            products: products.filter(
+                ({ variantId, productId }) => variantIds.has(variantId) || productIds.has(productId),
+            ),
+        };
     }
 
     private async refresh(): Promise<ICatalogSnapshot | null> {

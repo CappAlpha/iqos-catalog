@@ -1,56 +1,78 @@
+import {
+  keepPreviousData,
+  type QueryFunctionContext,
+} from "@tanstack/query-core";
 import { Query } from "mobx-tanstack-query";
 import { queryClient } from "mobx-tanstack-query/preset";
 
 import { fetchCatalog } from "../api/fetchCatalog";
-import type { TCatalogResult } from "./types";
+import type { TCatalogPage, TCatalogPageRequest } from "./types";
 
-const queryKey = ["catalog"] as const;
+const catalogKey = ["catalog"] as const;
+const pageKey = (request: TCatalogPageRequest) =>
+  [...catalogKey, request] as const;
+type TPageContext = QueryFunctionContext<ReturnType<typeof pageKey>>;
+
+async function loadPage(
+  { queryKey: [, request], signal }: TPageContext,
+  shouldRefresh = false,
+) {
+  const data = await fetchCatalog(request, signal, shouldRefresh);
+  signal.throwIfAborted();
+
+  if (data.pagination.page !== request.page) {
+    const key = pageKey({ ...request, page: data.pagination.page });
+    queryClient.setQueryData<TCatalogPage>(key, (previous) =>
+      previous && previous.fetchedAt > data.fetchedAt ? previous : data,
+    );
+  }
+  return data;
+}
+
 const options = {
-  queryKey,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchCatalog(signal),
-  staleTime: 5 * 60 * 1000,
+  queryFn: loadPage,
+  staleTime: 60_000,
   networkMode: "always",
   retry: false,
   throwOnError: false,
 } as const;
 
-export const catalogQuery = new Query({
-  queryClient,
-  ...options,
-  enableOnDemand: true,
-});
-
-let pendingRefresh: Promise<TCatalogResult> | undefined;
-
-export function refreshCatalog(): Promise<TCatalogResult> {
-  pendingRefresh ??= queryClient
-    .cancelQueries({ queryKey, exact: true })
-    .then(() =>
-      queryClient.fetchQuery({
-        ...options,
-        staleTime: 0,
-        queryFn: ({ signal }) => fetchCatalog(signal, true),
-      }),
-    )
-    .finally(() => {
-      pendingRefresh = undefined;
-    });
-
-  return pendingRefresh;
-}
-
-export function watchCatalog(onCatalog: (catalog: TCatalogResult) => void) {
-  const cache = queryClient.getQueryCache();
-  const unsubscribe = cache.subscribe((event) => {
-    if (event.type !== "updated" || event.action.type !== "success") return;
-    if (event.query !== cache.find({ queryKey, exact: true })) return;
-
-    const catalog = queryClient.getQueryData<TCatalogResult>(queryKey);
-    if (catalog) onCatalog(catalog);
+export function createCatalogQuery(getRequest: () => TCatalogPageRequest) {
+  const query = new Query({
+    queryClient,
+    ...options,
+    queryKey: () => pageKey(getRequest()),
+    placeholderData: keepPreviousData,
+    enableOnDemand: true,
   });
+  const pending = new Map<string, Promise<TCatalogPage>>();
 
-  const cached = queryClient.getQueryData<TCatalogResult>(queryKey);
-  if (cached) onCatalog(cached);
+  const refresh = () => {
+    const queryKey = pageKey(getRequest());
+    const key = JSON.stringify(queryKey);
+    const active = pending.get(key);
+    if (active) return active;
 
-  return unsubscribe;
+    const request = queryClient
+      .cancelQueries({ queryKey, exact: true })
+      .then(() =>
+        queryClient.invalidateQueries({
+          queryKey: catalogKey,
+          refetchType: "none",
+        }),
+      )
+      .then(() =>
+        queryClient.fetchQuery({
+          ...options,
+          queryKey,
+          staleTime: 0,
+          queryFn: (context) => loadPage(context, true),
+        }),
+      )
+      .finally(() => pending.delete(key));
+    pending.set(key, request);
+    return request;
+  };
+
+  return { query, refresh };
 }

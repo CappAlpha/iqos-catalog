@@ -1,3 +1,4 @@
+import type { ICatalogAvailability, ICatalogPage } from "#src/catalog/domain/type/catalog.type";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -98,13 +99,40 @@ async function nativeAuth(baseUrl: string, action: string, body: object, status:
 }
 
 async function checkLocalCatalog(baseUrl: string) {
-    const response = await fetch(`${baseUrl}/api/catalog`, {
+    const request = {
         headers: { connection: "close" },
         signal: AbortSignal.timeout(5_000),
+    };
+    const [first, second] = await Promise.all([
+        fetch(`${baseUrl}/api/catalog`, request),
+        fetch(`${baseUrl}/api/catalog?page=2`, request),
+    ]);
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    const firstPage = (await first.json()) as ICatalogPage;
+    const secondPage = (await second.json()) as ICatalogPage;
+    assert.equal(firstPage.source, "local");
+    assert.equal(firstPage.groups.length, 12);
+    assert.equal(secondPage.groups.length, 12);
+    assert.deepEqual(secondPage.pagination, { ...firstPage.pagination, page: 2 });
+    const firstPageIds = new Set(firstPage.groups.map(({ id }) => id));
+    assert.ok(secondPage.groups.every(({ id }) => !firstPageIds.has(id)));
+
+    const variantId = secondPage.groups[0]?.variants[0].variantId;
+    assert.ok(variantId);
+    const availability = await fetch(`${baseUrl}/api/catalog/availability`, {
+        ...request,
+        method: "POST",
+        headers: { ...request.headers, "content-type": "application/json" },
+        body: JSON.stringify({ variantIds: [variantId], productIds: [] }),
     });
-    assert.equal(response.status, 200);
-    const data: unknown = await response.json();
-    assert.ok(typeof data === "object" && data && "source" in data && data.source === "local");
+    assert.equal(availability.status, 200);
+    const verified = (await availability.json()) as ICatalogAvailability;
+    assert.equal(verified.catalogVersion, secondPage.catalogVersion);
+    assert.deepEqual(
+        verified.products.map((product) => product.variantId),
+        [variantId],
+    );
 }
 
 function refreshToken(data: unknown) {
