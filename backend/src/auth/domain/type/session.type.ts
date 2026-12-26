@@ -1,6 +1,6 @@
 export type TSessionChannel = "web" | "native";
 
-export type TSessionRevokeReason = "logout" | "logout-all" | "refresh-reuse";
+export type TSessionRevokeReason = "logout" | "logout-all" | "refresh-reuse" | "role-changed";
 
 export interface IAccessIdentity {
     readonly sessionId: string;

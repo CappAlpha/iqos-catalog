@@ -13,9 +13,7 @@ const AccessErrors = {
     "database-unavailable": "DATABASE_UNAVAILABLE",
 } as const;
 
-export async function authenticateAccess(request: FastifyRequest, reply: FastifyReply, sessions: SessionService) {
-    reply.header("Cache-Control", "no-store");
-
+export async function checkAccess<T>(request: FastifyRequest, validateAccess: (token: string) => Promise<T>) {
     const raw = request.raw.rawHeaders;
     const authorization: string[] = [];
     for (let index = 0; index < raw.length; index += 2) {
@@ -23,24 +21,25 @@ export async function authenticateAccess(request: FastifyRequest, reply: Fastify
     }
 
     const [header] = authorization;
-    let rejection: keyof typeof AccessErrors;
-    if (header === undefined) {
-        rejection = "auth-required";
-    } else {
-        const token =
-            authorization.length === 1 && header.length <= MAX_ACCESS_TOKEN_LENGTH + "Bearer ".length
-                ? BearerPattern.exec(header)?.[1]
-                : undefined;
-        if (token) {
-            const result = await sessions.validateAccess(token);
-            if (result.status === "authorized") return result.identity;
-            rejection = result.status;
-        } else {
-            rejection = "invalid-access";
-        }
-    }
+    if (header === undefined) return { status: "auth-required" } as const;
+    const token =
+        authorization.length === 1 && header.length <= MAX_ACCESS_TOKEN_LENGTH + "Bearer ".length
+            ? BearerPattern.exec(header)?.[1]
+            : undefined;
+    return token ? validateAccess(token) : ({ status: "invalid-access" } as const);
+}
 
-    if (rejection !== "database-unavailable") reply.header("WWW-Authenticate", "Bearer");
-    sendAuthError(AccessErrors[rejection], request, reply);
+export function sendAccessError(status: keyof typeof AccessErrors, request: FastifyRequest, reply: FastifyReply) {
+    if (status !== "database-unavailable") reply.header("WWW-Authenticate", "Bearer");
+    return sendAuthError(AccessErrors[status], request, reply);
+}
+
+export async function authenticateAccess(request: FastifyRequest, reply: FastifyReply, sessions: SessionService) {
+    reply.header("Cache-Control", "no-store");
+
+    const result = await checkAccess(request, (token) => sessions.validateAccess(token));
+    if (result.status === "authorized") return result.identity;
+
+    sendAccessError(result.status, request, reply);
     return null;
 }

@@ -314,8 +314,12 @@ describe("HTTP API аккаунта", () => {
         expect(next).toEqual({ ...first, accessToken: next.accessToken, expiresIn: next.expiresIn });
         expect(next.expiresIn).toBeGreaterThan(0);
         expect(decodeJwt(next.accessToken)).toMatchObject({ sid: claims.sid, sub: claims.sub });
+        expect(Object.keys(claims).sort()).toEqual(["aud", "exp", "iat", "iss", "jti", "sid", "sub"]);
         expect(readCookie(refreshed)).not.toBe(firstCookie);
         expect(await fixture.database("refresh_tokens").pluck("token_hash")).toHaveLength(2);
+        expect(
+            await fixture.database("user_roles").join("roles", "roles.id", "user_roles.role_id").pluck("code"),
+        ).toEqual(["user"]);
     });
 
     it("создаёт отдельный вход при недоступном XML и отзывает все устройства только владельца", async () => {
@@ -393,6 +397,9 @@ describe("HTTP API аккаунта", () => {
         expect(duplicate.headers["set-cookie"]).toBeUndefined();
         expect(login.statusCode).toBe(200);
         expect(await fixture.database("users").pluck("username_key")).toEqual(["buyer"]);
+        expect(
+            await fixture.database("user_roles").join("roles", "roles.id", "user_roles.role_id").pluck("code"),
+        ).toEqual(["user"]);
         expect(await fixture.database("sessions").pluck("id")).toHaveLength(2);
     });
 
@@ -406,6 +413,7 @@ describe("HTTP API аккаунта", () => {
         expectError(failed, 500, "INTERNAL_ERROR");
         expect(failed.headers["set-cookie"]).toBeUndefined();
         expect(await database("users").select("id")).toEqual([]);
+        expect(await database("user_roles").select()).toEqual([]);
         expect(await database("sessions").select("id")).toEqual([]);
         expect(await database("refresh_tokens").select("id")).toEqual([]);
         expect(log).not.toContain("fixture private database message");
@@ -413,6 +421,40 @@ describe("HTTP API аккаунта", () => {
         await database.raw("DROP TRIGGER fail_first_refresh");
         const retried = await post(`${AuthPath}/register`, { username: "Buyer", password: PASSWORD });
         expect(retried.statusCode).toBe(201);
+    });
+
+    it("откатывает регистрацию, если базовой роли нет", async () => {
+        const { database } = fixture;
+        const userRole = database("roles").where({ code: "user" }).select("id");
+        await database("role_permissions").whereIn("role_id", userRole).delete();
+        await database("roles").where({ code: "user" }).delete();
+
+        const response = await post(`${NativePath}/register`, { username: "Buyer", password: PASSWORD });
+
+        expectError(response, 500, "INTERNAL_ERROR");
+        expect(await database("users").select("id")).toEqual([]);
+        expect(await database("user_roles").select()).toEqual([]);
+        expect(await database("sessions").select("id")).toEqual([]);
+        expect(await database("refresh_tokens").select("id")).toEqual([]);
+    });
+
+    it("отклоняет поля прав при регистрации и входе в обоих каналах", async () => {
+        const credentials = { username: "Buyer", password: PASSWORD };
+        const fields = [{ role: "admin" }, { roles: ["admin"] }, { permissions: ["roles.assign"] }, { isAdmin: true }];
+
+        for (const [index, fieldsToSend] of fields.entries()) {
+            for (const prefix of [AuthPath, NativePath]) {
+                for (const action of ["register", "login"]) {
+                    const response = await post(
+                        `${prefix}/${action}`,
+                        { ...credentials, ...fieldsToSend },
+                        { "x-forwarded-for": `192.0.2.${index + 1}` },
+                    );
+                    expectError(response, 400, "VALIDATION_ERROR");
+                }
+            }
+        }
+        expect(await fixture.database("users").select("id")).toEqual([]);
     });
 
     it("соблюдает лимит по нормализованному отсутствующему логину независимо от адреса и канала", async () => {

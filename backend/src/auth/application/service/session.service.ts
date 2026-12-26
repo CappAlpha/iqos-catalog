@@ -78,14 +78,17 @@ export class SessionService {
         return issued.pair;
     }
 
-    public async validateAccess(token: string): Promise<TAccessResult> {
-        const { repository, access, now } = this.dependencies;
+    public async validateAccess(
+        token: string,
+        sessionLookup: Pick<ISessionRepository, "findSession"> = this.dependencies.repository,
+    ): Promise<TAccessResult> {
+        const { access, now } = this.dependencies;
         const verified = await access.verify(token, now());
         if (verified.status !== "valid") return { status: verified.status };
 
         let session: ISession | null;
         try {
-            session = await repository.findSession(verified.identity);
+            session = await sessionLookup.findSession(verified.identity);
         } catch {
             return { status: "database-unavailable" };
         }
@@ -157,7 +160,7 @@ export class SessionService {
             const revokedAt = now();
             if (!session || !isSessionActive(session, revokedAt)) return false;
 
-            await transaction.revokeAll(session.userId, revokedAt);
+            await transaction.revokeAll(session.userId, revokedAt, "logout-all");
             return true;
         });
     }

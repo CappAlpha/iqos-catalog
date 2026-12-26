@@ -21,7 +21,7 @@ export interface ISessionTransaction {
     create(session: ISession, refresh: IRefreshGeneration): Promise<void>;
     rotate(session: ISession, usedHash: string, refresh: IRefreshGeneration): Promise<boolean>;
     revoke(sessionId: string, now: number, reason: TSessionRevokeReason): Promise<void>;
-    revokeAll(userId: string, now: number): Promise<void>;
+    revokeAll(userId: string, now: number, reason: "logout-all" | "role-changed"): Promise<void>;
 }
 
 export interface ISessionRepository {
@@ -30,8 +30,12 @@ export interface ISessionRepository {
     deleteFinished(before: number, limit: number): Promise<number>;
 }
 
+export interface IRegistrationTransaction {
+    readonly users: IUserRegistrationRepository;
+    readonly sessions: Pick<ISessionTransaction, "create">;
+    assignDefaultRole(userId: string): Promise<void>;
+}
+
 export interface IRegistrationRepository {
-    writeRegistration<T>(
-        operation: (users: IUserRegistrationRepository, sessions: Pick<ISessionTransaction, "create">) => Promise<T>,
-    ): Promise<T>;
+    writeRegistration<T>(operation: (transaction: IRegistrationTransaction) => Promise<T>): Promise<T>;
 }

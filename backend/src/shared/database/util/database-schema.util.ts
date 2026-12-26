@@ -3,6 +3,11 @@ import type { Knex } from "knex";
 
 export class DatabaseSchemaError extends Error {}
 
+export async function rollbackLatestMigrationBatch(database: Knex): Promise<void> {
+    // Knex rolls back individual migrations by default. Keep the whole batch atomic.
+    await database.transaction((transaction) => transaction.migrate.rollback());
+}
+
 export async function assertDatabaseSchema(database: Knex): Promise<void> {
     if (await database.schema.hasTable(MIGRATIONS_TABLE)) {
         const applied = await database(MIGRATIONS_TABLE).orderBy("id").pluck<string[]>("name");

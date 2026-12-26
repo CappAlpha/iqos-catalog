@@ -1,4 +1,4 @@
-import { assertDatabaseSchema } from "#src/shared/database/index";
+import { assertDatabaseSchema, rollbackLatestMigrationBatch } from "#src/shared/database/index";
 import { createTemporaryDatabase } from "#src/shared/database/testing/temporary-database.fixture";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -66,10 +66,14 @@ describe("Миграция SQLite 002", () => {
         await database.migrate.latest();
 
         await expect(assertDatabaseSchema(database)).resolves.toBeUndefined();
-        expect(await database("knex_migrations").pluck("name")).toEqual(["001-create-orders", "002-create-accounts"]);
+        expect(await database("knex_migrations").pluck("name")).toEqual([
+            "001-create-orders",
+            "002-create-accounts",
+            "003-create-authorization",
+        ]);
         expect(await database.raw<object[]>("PRAGMA foreign_key_check")).toEqual([]);
 
-        await database.migrate.rollback();
+        await rollbackLatestMigrationBatch(database);
         for (const table of ["users", "sessions", "refresh_tokens", "orders", "order_items"]) {
             expect(await database.schema.hasTable(table)).toBe(false);
         }
@@ -85,7 +89,7 @@ describe("Миграция SQLite 002", () => {
 
         await database.migrate.latest();
         expect(await database.schema.hasColumn("orders", "user_id")).toBe(true);
-        await database.migrate.rollback();
+        await rollbackLatestMigrationBatch(database);
 
         expect(await database("sqlite_schema").select("name", "sql").orderBy("name")).toEqual(original);
         expect(await database("knex_migrations").pluck("name")).toEqual(["001-create-orders"]);
@@ -139,13 +143,14 @@ describe("Миграция SQLite 002", () => {
         await expect(database("orders").insert(LegacyOrder)).rejects.toThrow(/NOT NULL.*orders\.user_id/u);
         await expect(database("orders").insert({ ...LegacyOrder, user_id: User.id })).rejects.toThrow(/FOREIGN KEY/u);
         await database("users").insert(User);
-        await expect(database.migrate.rollback()).rejects.toThrow(/rolled back on an empty database/u);
+        await expect(rollbackLatestMigrationBatch(database)).rejects.toThrow(/rolled back on an empty database/u);
         await database("orders").insert({ ...LegacyOrder, user_id: User.id });
-        await expect(database.migrate.rollback()).rejects.toThrow(/rolled back on an empty database/u);
+        await expect(rollbackLatestMigrationBatch(database)).rejects.toThrow(/rolled back on an empty database/u);
 
         await expect(assertDatabaseSchema(database)).resolves.toBeUndefined();
         expect(await database("orders").pluck("user_id")).toEqual([User.id]);
         expect(await database("users").pluck("id")).toEqual([User.id]);
+        expect(await database.schema.hasTable("user_roles")).toBe(true);
     });
 
     it("ограничивает канал, сроки, внешние ключи и число неиспользованных поколений", async () => {

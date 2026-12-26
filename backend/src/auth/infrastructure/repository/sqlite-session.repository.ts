@@ -1,6 +1,5 @@
 import type {
     IRefreshGeneration,
-    IRegistrationRepository,
     ISessionRepository,
     ISessionTransaction,
 } from "#src/auth/application/interface/session-repository.interface";
@@ -10,11 +9,8 @@ import type {
     TSessionChannel,
     TSessionRevokeReason,
 } from "#src/auth/domain/type/session.type";
-import { getSqliteError } from "#src/shared/database/index";
-import type { IUserRegistrationRepository } from "#src/users/index";
-import { SqliteUserRepository } from "#src/users/infrastructure/index";
+import { writeSqliteTransaction } from "#src/shared/database/index";
 import type { Knex } from "knex";
-import { setTimeout as pause } from "node:timers/promises";
 
 interface ISessionRow {
     id: string;
@@ -36,9 +32,6 @@ interface IRefreshRow {
     expires_at: string;
     used_at: string | null;
 }
-
-const WRITE_ATTEMPTS = 3;
-const WRITE_RETRY_DELAY_MS = 25;
 
 function iso(time: number): string {
     return new Date(time).toISOString();
@@ -79,7 +72,7 @@ async function insertGeneration(database: Knex.Transaction, sessionId: string, g
     });
 }
 
-class SqliteSessionTransaction implements ISessionTransaction {
+export class SqliteSessionTransaction implements ISessionTransaction {
     private readonly database: Knex.Transaction;
 
     public constructor(database: Knex.Transaction) {
@@ -146,15 +139,15 @@ class SqliteSessionTransaction implements ISessionTransaction {
             .update({ revoked_at: iso(now), revoke_reason: reason });
     }
 
-    public async revokeAll(userId: string, now: number): Promise<void> {
+    public async revokeAll(userId: string, now: number, reason: "logout-all" | "role-changed"): Promise<void> {
         await this.database<ISessionRow>("sessions")
             .where({ user_id: userId })
             .whereNull("revoked_at")
-            .update({ revoked_at: iso(now), revoke_reason: "logout-all" });
+            .update({ revoked_at: iso(now), revoke_reason: reason });
     }
 }
 
-export class SqliteSessionRepository implements ISessionRepository, IRegistrationRepository {
+export class SqliteSessionRepository implements ISessionRepository {
     private readonly database: Knex;
 
     public constructor(database: Knex) {
@@ -166,35 +159,9 @@ export class SqliteSessionRepository implements ISessionRepository, IRegistratio
     }
 
     public write<T>(operation: (transaction: ISessionTransaction) => Promise<T>): Promise<T> {
-        return this.writeTransaction((transaction) => operation(new SqliteSessionTransaction(transaction)));
-    }
-
-    public writeRegistration<T>(
-        operation: (users: IUserRegistrationRepository, sessions: Pick<ISessionTransaction, "create">) => Promise<T>,
-    ): Promise<T> {
-        return this.writeTransaction((transaction) =>
-            operation(new SqliteUserRepository(transaction), new SqliteSessionTransaction(transaction)),
+        return writeSqliteTransaction(this.database, "sessions", (transaction) =>
+            operation(new SqliteSessionTransaction(transaction)),
         );
-    }
-
-    private async writeTransaction<T>(operation: (transaction: Knex.Transaction) => Promise<T>): Promise<T> {
-        for (let attempt = 1; ; attempt++) {
-            let hasWriteLock = false;
-            try {
-                return await this.database.transaction(async (transaction) => {
-                    // SQLite must acquire the writer lock before the first read, even across server processes.
-                    await transaction.raw("UPDATE sessions SET id = id WHERE 0");
-                    hasWriteLock = true;
-                    return operation(transaction);
-                });
-            } catch (error) {
-                const code = getSqliteError(error)?.code;
-                const isBusy = code === "SQLITE_BUSY" || code?.startsWith("SQLITE_BUSY_");
-                if (hasWriteLock || !isBusy || attempt >= WRITE_ATTEMPTS) throw error;
-            }
-
-            await pause(WRITE_RETRY_DELAY_MS);
-        }
     }
 
     public async deleteFinished(before: number, limit: number): Promise<number> {

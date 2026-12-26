@@ -1,5 +1,5 @@
 import { resolveSqlitePath } from "#src/config/env.config";
-import { assertDatabaseSchema, createDatabase } from "#src/shared/database/index";
+import { assertDatabaseSchema, createDatabase, rollbackLatestMigrationBatch } from "#src/shared/database/index";
 import { access, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
@@ -23,7 +23,7 @@ async function runMigrations(command: string | undefined, sqlitePath: string | u
             await database.raw("PRAGMA journal_mode = WAL");
             console.log("SQLite database migrations are up to date");
         } else {
-            await database.migrate.rollback();
+            await rollbackLatestMigrationBatch(database);
             console.log("Latest SQLite database migration batch rolled back");
         }
     } finally {

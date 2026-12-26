@@ -10,6 +10,16 @@ export { loadCommonPasswordCheck } from "#src/auth/infrastructure/adapter/common
 export { refreshTokenCodec } from "#src/auth/infrastructure/adapter/refresh-token.adapter";
 export { SqliteSessionRepository } from "#src/auth/infrastructure/repository/sqlite-session.repository";
 export { startSessionCleanup } from "#src/auth/infrastructure/service/session-cleanup.service";
-export { authenticateAccess } from "#src/auth/presentation/handler/access-authentication.handler";
+export {
+    authenticateAccess,
+    checkAccess,
+    sendAccessError,
+} from "#src/auth/presentation/handler/access-authentication.handler";
+export { sendAuthError } from "#src/auth/presentation/handler/auth-error.handler";
 export { AUTH_PREFIX, getAuthPathChannel } from "#src/auth/presentation/config/auth-paths.config";
 export { authRoutes } from "#src/auth/presentation/route/auth.route";
+
+export type {
+    IRegistrationRepository,
+    ISessionTransaction,
+} from "#src/auth/application/interface/session-repository.interface";

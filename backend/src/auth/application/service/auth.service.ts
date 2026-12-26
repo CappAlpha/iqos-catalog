@@ -22,11 +22,12 @@ export class AuthService {
         const prepared = await this.credentials.prepareRegistration(username, password);
         if (prepared.status !== "ready") return { status: "invalid-input" } as const;
 
-        return this.registration.writeRegistration(async (users, sessions) => {
-            const result = await prepared.save(users);
+        return this.registration.writeRegistration(async (transaction) => {
+            const result = await prepared.save(transaction.users);
             if (result.status === "duplicate") return { status: "duplicate" } as const;
 
-            const pair = await this.sessions.createInTransaction(sessions, result.user.id, channel);
+            await transaction.assignDefaultRole(result.user.id);
+            const pair = await this.sessions.createInTransaction(transaction.sessions, result.user.id, channel);
             return { status: "issued", user: result.user, pair } as const;
         });
     }

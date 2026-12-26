@@ -3,6 +3,10 @@ import {
     down as dropAccounts,
     up as createAccounts,
 } from "#src/shared/database/migration/002-create-accounts.migration";
+import {
+    down as dropAuthorization,
+    up as createAuthorization,
+} from "#src/shared/database/migration/003-create-authorization.migration";
 import type { Knex } from "knex";
 
 export const MIGRATIONS_TABLE = "knex_migrations";
@@ -11,6 +15,7 @@ export const MIGRATIONS_TABLE = "knex_migrations";
 const Migrations = [
     { name: "001-create-orders", up: createOrders, down: dropOrders },
     { name: "002-create-accounts", up: createAccounts, down: dropAccounts },
+    { name: "003-create-authorization", up: createAuthorization, down: dropAuthorization },
 ];
 
 type TMigration = (typeof Migrations)[number];

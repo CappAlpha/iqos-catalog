@@ -35,6 +35,16 @@ Vitest uses [frontend/vitest.config.ts](frontend/vitest.config.ts) to run `front
 - `AUTH_WEB_COOKIE_SAME_SITE` defaults to `Strict`. Use `None` explicitly for a cross-site demonstration.
 - For the local HTTPS reverse proxy, set `AUTH_TRUST_LOOPBACK_PROXY=true` and bind Fastify to `127.0.0.1` or `::1`. The proxy must replace `X-Forwarded-Proto`, `X-Forwarded-For` and `X-Forwarded-Host` with verified request data. Keep the upstream listener private. See [the auth transport plan](docs/backend/04-4-auth-transport.md).
 
+### First administrator
+
+Run the local command after migrating the intended database and registering the account. Replace both arguments with the absolute path to the existing SQLite file and the account UUID.
+
+```powershell
+pnpm --filter iqos-backend exec node --conditions=development src/bootstrap-admin.ts "<absolute SQLite file path>" "<user UUID>"
+```
+
+The command requires a database with no administrators, revokes the selected account's sessions, and records the assignment in the role audit. Sign in again to use the new role. Migration 003 refuses rollback if the database contains role audit history or additional role assignments. See [the authorization plan](docs/backend/04-5-authorization.md).
+
 ## CI & Publishing
 
 [The CI workflow](.github/workflows/ci.yml) runs `pnpm lint:all` → `pnpm knip` → `pnpm test` → `pnpm build` on pull requests targeting `main` and on pushes to `main`. Knip findings are informational (`continue-on-error`).

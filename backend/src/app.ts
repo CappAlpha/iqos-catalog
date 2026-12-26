@@ -12,10 +12,19 @@ import {
     SqliteSessionRepository,
     startSessionCleanup,
 } from "#src/auth/index";
+import type { IRegistrationRepository } from "#src/auth/index";
+import { SqliteSessionTransaction } from "#src/auth/infrastructure/index";
+import { createRequirePermission, RoleManagementService } from "#src/authorization/index";
+import { SqliteAuthorizationRepository } from "#src/authorization/infrastructure/index";
 import { CatalogService, catalogRoutes, createFileFeedSource, createRemoteFeedSource } from "#src/catalog/index";
 import { registerConfig } from "#src/config/env.config";
 import { handleHttpError, healthRoutes, registerHttpErrors } from "#src/http/index";
-import { assertDatabaseSchema, createDatabase, DatabaseSchemaError } from "#src/shared/database/index";
+import {
+    assertDatabaseSchema,
+    createDatabase,
+    DatabaseSchemaError,
+    writeSqliteTransaction,
+} from "#src/shared/database/index";
 import type { IUserRepository } from "#src/users/index";
 import { SqliteUserRepository } from "#src/users/infrastructure/index";
 import fastifyCors from "@fastify/cors";
@@ -86,7 +95,24 @@ export async function buildApp(env?: NodeJS.ProcessEnv, logStream?: FastifyLogge
             now: () => new Date(),
             newUserId: randomUUID,
         });
-        const auth = new AuthService(credentials, sessionRepository, sessions);
+        const registration: IRegistrationRepository = {
+            writeRegistration: (operation) =>
+                writeSqliteTransaction(database, "sessions", (transaction) => {
+                    const authorization = new SqliteAuthorizationRepository(transaction);
+                    return operation({
+                        users: new SqliteUserRepository(transaction),
+                        sessions: new SqliteSessionTransaction(transaction),
+                        assignDefaultRole: (userId) => authorization.assignDefaultRole(userId),
+                    });
+                }),
+        };
+        const auth = new AuthService(credentials, registration, sessions);
+        const authorization = new SqliteAuthorizationRepository(database);
+        const requirePermission = createRequirePermission(sessions, authorization);
+        const roleManagement = new RoleManagementService(
+            { repository: authorization, now: Date.now, newId: randomUUID },
+            sessions,
+        );
 
         registerHttpErrors(app);
         app.addHook("onResponse", (request, reply, done) => {
@@ -158,7 +184,18 @@ export async function buildApp(env?: NodeJS.ProcessEnv, logStream?: FastifyLogge
         app.register(catalogRoutes, { prefix: "/api", catalog });
 
         app.register(authRoutes, { prefix: AUTH_PREFIX, auth, sessions, users, webOrigins, sameSite });
-        return { app, config, catalog, database, users, credentials, sessions, auth };
+        return {
+            app,
+            config,
+            catalog,
+            database,
+            users,
+            credentials,
+            sessions,
+            auth,
+            requirePermission,
+            roleManagement,
+        };
     } catch (error) {
         await app.close();
         throw error;
