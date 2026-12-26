@@ -1,4 +1,10 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createMemoryRouter, matchRoutes, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AuthContext, createAuthModel } from "@/modules/auth";
+import { TransitionNavLink } from "@/shared/ui/TransitionNavLink";
 
 import { lazyRouteChildren, preloadRoute } from "./routeConfig";
 
@@ -7,6 +13,54 @@ vi.mock("@/modules/catalog/pages/catalogRoute", () => ({
   loader: () => null,
   shouldRevalidate: () => false,
 }));
+
+vi.mock("@/shared/ui/TransitionNavLink", async (importOriginal) => {
+  const original = await importOriginal<{
+    TransitionNavLink: typeof TransitionNavLink;
+  }>();
+  return { ...original, TransitionNavLink: vi.fn(original.TransitionNavLink) };
+});
+
+it.each(["/iqos-catalog/", "/"])(
+  "возвращается из кабинета в каталог одним шагом после регистрации с базой %s",
+  async (basename) => {
+    const router = createMemoryRouter(lazyRouteChildren(), {
+      basename,
+      initialEntries: [basename],
+    });
+    const auth = createAuthModel(null, false, false);
+    const link = vi.mocked(TransitionNavLink);
+    link.mockClear();
+
+    try {
+      await router.navigate("/login");
+      expect(router.state.errors).toBeNull();
+      renderToStaticMarkup(
+        createElement(
+          AuthContext,
+          { value: auth },
+          createElement(RouterProvider, { router }),
+        ),
+      );
+
+      const alternate = link.mock.lastCall?.[0];
+      if (typeof alternate?.to !== "string")
+        throw new Error("Отсутствует ссылка на регистрацию");
+      expect(alternate.to).toBe("/register?returnTo=%2Faccount");
+      await router.navigate(alternate.to, {
+        replace: alternate.replace === true,
+      });
+      await router.navigate("/account", { replace: true });
+      await router.navigate(-1);
+
+      await vi.waitFor(() =>
+        expect(router.state.location.pathname).toBe(basename),
+      );
+    } finally {
+      router.dispose();
+    }
+  },
+);
 
 const stubNativePlatform = (
   platform: "android" | "ios",
@@ -21,6 +75,20 @@ const stubNativePlatform = (
     },
   });
 };
+
+it.each(["login", "register", "account"])(
+  "сопоставляет прямой маршрут /%s в Web и APK",
+  (path) => {
+    const routes = lazyRouteChildren();
+    expect(
+      matchRoutes(routes, `/iqos-catalog/${path}`, "/iqos-catalog/")?.at(-1)
+        ?.route.lazy,
+    ).toBeTypeOf("function");
+    expect(matchRoutes(routes, `/${path}`, "/")?.at(-1)?.route.lazy).toBeTypeOf(
+      "function",
+    );
+  },
+);
 
 it("передаёт компонент и настройки загрузки каталога в роутер", async () => {
   const catalogRoute = lazyRouteChildren().find(({ path }) => path === "/");

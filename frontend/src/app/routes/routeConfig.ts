@@ -10,6 +10,9 @@ type TRouteModule = Pick<RouteObject, "loader" | "shouldRevalidate"> & {
 const routeLoaders = new Map<string, () => Promise<TRouteModule>>([
   [ROUTES.CATALOG, () => import("@/modules/catalog/pages/catalogRoute")],
   [ROUTES.CART, () => import("@/modules/cart/pages/ui/cart")],
+  [ROUTES.LOGIN, () => import("@/modules/auth/pages/login.page")],
+  [ROUTES.REGISTER, () => import("@/modules/auth/pages/register.page")],
+  [ROUTES.ACCOUNT, () => import("@/modules/auth/pages/account.page")],
   [ROUTES.BLUETOOTH, () => import("@/modules/bluetooth/pages/ui/bluetooth")],
 ]);
 

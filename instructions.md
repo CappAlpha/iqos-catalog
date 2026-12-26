@@ -33,6 +33,7 @@ Vitest uses [frontend/vitest.config.ts](frontend/vitest.config.ts) to run `front
 
 - Set `AUTH_WEB_ORIGINS` to the comma-separated HTTPS origins trusted for Web sign-in. These origins also have access to shared routes through CORS. Use `CORS_ORIGINS` for additional origins that need shared routes.
 - `AUTH_WEB_COOKIE_SAME_SITE` defaults to `Strict`. Use `None` explicitly for a cross-site demonstration.
+- Set `VITE_API_BASE_URL` to the public HTTPS API origin, with no path. For Android, set the same value in the build process environment so both Vite and Capacitor sync use it. The native plugin checks that the WebView uses the configured origin.
 - For the local HTTPS reverse proxy, set `AUTH_TRUST_LOOPBACK_PROXY=true` and bind Fastify to `127.0.0.1` or `::1`. The proxy must replace `X-Forwarded-Proto`, `X-Forwarded-For` and `X-Forwarded-Host` with verified request data. Keep the upstream listener private. See [the auth transport plan](docs/backend/04-4-auth-transport.md).
 
 ### First administrator

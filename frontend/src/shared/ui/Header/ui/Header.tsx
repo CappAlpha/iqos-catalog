@@ -83,6 +83,7 @@ export const Header = ({ links, logoTo, onPreloadRoute }: IHeaderProps) => {
       <TransitionNavLink
         key={link.to}
         to={link.to}
+        aria-label={link.text}
         onPreloadRoute={onPreloadRoute}
         className={({ isActive, isPending }) =>
           clsx(s.navLink, { [s.active]: isActive, [s.pending]: isPending })

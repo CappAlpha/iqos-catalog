@@ -21,6 +21,7 @@ declare global {
     readonly VITE_IQOS_ORIGIN?: string;
     readonly VITE_FEED_URL?: string;
     readonly VITE_GITHUB_REPO?: string;
+    readonly VITE_API_BASE_URL?: string;
   }
 
   interface ImportMeta {

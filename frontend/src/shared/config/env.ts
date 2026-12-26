@@ -1,3 +1,7 @@
+import { parseApiOrigin } from "@/shared/api";
+
+export const API_ORIGIN = parseApiOrigin(import.meta.env.VITE_API_BASE_URL);
+
 export const IQOS_ORIGIN =
   import.meta.env.VITE_IQOS_ORIGIN || "https://www.iqos.ru";
 

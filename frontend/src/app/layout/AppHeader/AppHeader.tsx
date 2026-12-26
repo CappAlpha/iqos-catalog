@@ -1,6 +1,13 @@
 import { observer } from "mobx-react-lite";
 
-import { BluetoothIcon, CartIcon, CatalogIcon, USBIcon } from "@/assets/icons";
+import {
+  AccountIcon,
+  BluetoothIcon,
+  CartIcon,
+  CatalogIcon,
+  USBIcon,
+} from "@/assets/icons";
+import { useAuth } from "@/modules/auth";
 import { bluetoothM } from "@/modules/bluetooth/features/model/bluetoothM";
 import { cartM } from "@/modules/cart/features/model/cartM";
 import { usbM } from "@/modules/usb/features/model/usbM";
@@ -45,6 +52,7 @@ const usbUnavailableMessage = getUnavailableMessage(
 );
 
 export const AppHeader = observer(() => {
+  const { user } = useAuth();
   const deviceLinks: IHeaderLinkItem[] = [
     {
       to: ROUTES.BLUETOOTH,
@@ -74,6 +82,11 @@ export const AppHeader = observer(() => {
       Icon: CartIcon,
       badgeCount: cartM.uniqueItemsCount,
       isBadgeUpdating: cartM.isCartUpdating,
+    },
+    {
+      to: user ? ROUTES.ACCOUNT : ROUTES.LOGIN,
+      text: user ? "Аккаунт" : "Вход",
+      Icon: AccountIcon,
     },
   ];
 

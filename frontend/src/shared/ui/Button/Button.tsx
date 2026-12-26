@@ -22,6 +22,7 @@ interface IButtonProps {
   href?: string;
   to?: string;
   targetBlank?: boolean;
+  type?: "button" | "submit";
 }
 
 export const Button = ({
@@ -37,6 +38,7 @@ export const Button = ({
   href,
   to,
   targetBlank,
+  type,
 }: IButtonProps) => {
   const rootClassName = clsx(
     s.root,
@@ -75,6 +77,7 @@ export const Button = ({
 
   return (
     <button
+      type={type}
       aria-label={ariaLabel}
       className={rootClassName}
       onClick={onClick}

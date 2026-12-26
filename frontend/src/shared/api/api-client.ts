@@ -1,0 +1,93 @@
+import axios from "axios";
+
+import { ApiError, apiError } from "./api-error";
+import { parseApiOrigin } from "./api-origin.util";
+
+type TWebAuthAction = "login" | "register" | "refresh" | "logout";
+
+const createClient = (withCredentials: boolean) =>
+  axios.create({
+    adapter: "fetch",
+    fetchOptions: { redirect: "error", cache: "no-store" },
+    timeout: 12_000,
+    maxContentLength: 4 * 1024 * 1024,
+    validateStatus: () => true,
+    withXSRFToken: false,
+    withCredentials,
+  });
+
+export class ApiClient {
+  private readonly origin: string | null;
+  private readonly web = createClient(true);
+  private readonly protected = createClient(false);
+
+  constructor(origin: string | null) {
+    this.origin = parseApiOrigin(origin ?? undefined);
+  }
+
+  webAuth(action: TWebAuthAction, data: object): Promise<unknown> {
+    return this.request(
+      this.web,
+      `/api/auth/${action}`,
+      {
+        method: "POST",
+        data,
+        headers: { "Content-Type": "application/json", "X-Catalog-CSRF": "1" },
+      },
+      action === "logout" ? 204 : action === "register" ? 201 : 200,
+    );
+  }
+
+  me(token: string, signal: AbortSignal): Promise<unknown> {
+    return this.request(
+      this.protected,
+      "/api/auth/me",
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      },
+      200,
+    );
+  }
+
+  logoutAll(token: string): Promise<unknown> {
+    return this.request(
+      this.protected,
+      "/api/auth/logout-all",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        data: {},
+      },
+      204,
+    );
+  }
+
+  private async request(
+    client: ReturnType<typeof createClient>,
+    url: `/api/auth/${TWebAuthAction | "me" | "logout-all"}`,
+    options: Parameters<typeof client.request>[0],
+    expectedStatus: number,
+  ): Promise<unknown> {
+    if (!this.origin) throw new ApiError("UNAVAILABLE");
+
+    let response: { status: number; data: unknown };
+    try {
+      response = await client.request<unknown>({
+        ...options,
+        url: this.origin + url,
+      });
+    } catch {
+      // Axios errors retain the request body and headers.
+      throw new ApiError("NETWORK_UNCERTAIN");
+    }
+
+    if (response.status !== expectedStatus)
+      throw apiError(response.status, response.data);
+    return response.data;
+  }
+}

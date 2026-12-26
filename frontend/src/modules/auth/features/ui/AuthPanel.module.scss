@@ -1,0 +1,47 @@
+.auth-panel {
+  @include wrapPage;
+}
+
+.auth-panel__body {
+  display: grid;
+  gap: 20px;
+  max-width: 440px;
+}
+
+.auth-panel__title {
+  @include title;
+}
+
+.auth-panel__form,
+.auth-panel__field {
+  display: grid;
+  gap: 8px;
+}
+
+.auth-panel__form {
+  gap: 16px;
+}
+
+.auth-panel__field input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--gray-border);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.auth-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.auth-panel__error {
+  color: var(--additional-red);
+}
+
+:global(html[data-auth-check]) .auth-panel__private {
+  visibility: hidden;
+}

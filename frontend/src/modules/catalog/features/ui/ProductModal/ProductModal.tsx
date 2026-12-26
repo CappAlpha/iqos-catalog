@@ -13,6 +13,7 @@ import { AddCartButton } from "../AddCartButton";
 import { ProductImage } from "../ProductImage/ProductImage";
 import { ProductVariants } from "../ProductVariants";
 import { AnimatedHeight } from "./AnimatedHeight";
+import { ProductDescription } from "./ProductDescription";
 
 import s from "./ProductModal.module.scss";
 
@@ -132,10 +133,7 @@ export const ProductModal = observer(
                     {description && (
                       <div className={s.descriptionWrap}>
                         <h3>О товаре</h3>
-                        <div
-                          // eslint-disable-next-line @eslint-react/dom-no-dangerously-set-innerhtml
-                          dangerouslySetInnerHTML={{ __html: description }}
-                        />
+                        <ProductDescription description={description} />
                       </div>
                     )}
                   </AnimatedHeight>
