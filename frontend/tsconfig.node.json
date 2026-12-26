@@ -27,6 +27,7 @@
     "vite.config.ts",
     "vitest.config.ts",
     "capacitor.config.ts",
-    "knip.config.ts"
+    "knip.config.ts",
+    "scripts/**/*.ts"
   ]
 }

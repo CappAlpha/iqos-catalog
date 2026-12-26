@@ -80,7 +80,7 @@ export default [
     },
   },
   {
-    files: ["**/*.config.{ts,mjs}", "backend/**/*.ts"],
+    files: ["**/*.config.{ts,mjs}", "backend/**/*.ts", "frontend/scripts/**/*.ts"],
     languageOptions: {
       globals: globals.node,
     },

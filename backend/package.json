@@ -18,7 +18,8 @@
     "typecheck": "tsc --project tsconfig.json",
     "build": "tsc --project tsconfig.build.json",
     "start": "node build/main.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:delivery": "node --test scripts/delivery.test.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.2.0",

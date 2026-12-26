@@ -9,9 +9,11 @@ Use Node.js 24. Inspect scripts and configuration before running checks and obta
 Run client commands from the workspace root. The root scripts delegate to the `iqos-frontend` package in `frontend/`. Install workspace dependencies with `pnpm install --frozen-lockfile` using the single root lockfile.
 
 - `pnpm dev` starts the Vite development server. Vite can load protected environment files.
+- `pnpm --filter iqos-backend run dev` starts Fastify in watch mode. For browser sign-in, use the local HTTPS setup described in the [delivery plan](docs/backend/07-delivery.md#проверка-локально).
 - `pnpm build` checks types with `tsc -b` and builds the web app into protected `frontend/dist/`. `pnpm build:capacitor` checks types, builds the app into `frontend/dist-capacitor/`, and runs Capacitor sync. Both build scripts can write TypeScript build metadata to `frontend/node_modules/.tmp`.
 - `pnpm lint` writes ESLint's cache. `pnpm lint:fix` also applies fixes to files. Use `pnpm lint:all` for a full pass without cached results because type-aware rules can depend on other files.
-- `pnpm test` runs Vitest once. `pnpm test:watch` runs it in watch mode. Use `pnpm --filter iqos-frontend exec vitest run src/path/to/file.test.ts` for an individual test.
+- `pnpm test` runs Vitest in both packages. `pnpm --filter iqos-backend run test` runs the backend suite. `pnpm test:watch` runs the frontend suite in watch mode. Use `pnpm --filter iqos-frontend exec vitest run src/path/to/file.test.ts` for an individual test.
+- `pnpm build:server` type-checks and compiles the backend. CI then invokes `pnpm --filter iqos-backend run test:delivery` to check the compiled migration CLI and API against a disposable SQLite database and the local XML file.
 - `pnpm knip` reports unused code and dependencies.
 - `pnpm format` rewrites JavaScript, TypeScript, CSS, and SCSS files under `frontend/src/` with Prettier.
 - The `prepare` script configures the pre-commit hook through `simple-git-hooks`. The hook runs `lint-staged`, which can modify staged files. Get explicit permission before installing dependencies or configuring hooks.
@@ -48,9 +50,9 @@ The command requires a database with no administrators, revokes the selected acc
 
 ## CI & Publishing
 
-[The CI workflow](.github/workflows/ci.yml) runs `pnpm lint:all` → `pnpm knip` → `pnpm test` → `pnpm build` on pull requests targeting `main` and on pushes to `main`. Knip findings are informational (`continue-on-error`).
+[The CI workflow](.github/workflows/ci.yml) runs lint, informational Knip, both test suites, the backend build and the delivery test, and the web build. It runs on PRs targeting `main` and on pushes to `add-backend` and `main`.
 
-On pull requests, CI also runs `pnpm build:capacitor` before `pnpm build` to verify the Capacitor build and sync before the web output exists.
+On PRs and pushes to `add-backend`, CI checks Capacitor build and sync before the web build. The `add-backend` push also assembles the Android APK. These builds use the test origin `https://catalog-api.invalid`.
 
 On pushes to `main`, including PR merges, CI builds the Android debug APK alongside `build-and-test`. The web deploy starts after `build-and-test` succeeds. The `publish-apk` job creates GitHub Release `v1.0.<run_number>` after both `build-and-test` and `build-apk` succeed.
 
@@ -60,7 +62,9 @@ For timing comparisons, measure from the start of the CI run to `Create GitHub R
 
 ## Environment Variables
 
-The web and APK builds receive these optional build-time variables in CI from repository variables.
+The Web and APK release builds require the repository variable `VITE_API_BASE_URL` to contain the canonical HTTPS origin of the public API on a DNS hostname. CI verifies the origin in the Web and Android JavaScript and in the synced CatalogAuth configuration.
+
+The builds also receive these optional repository variables.
 
 - `VITE_IQOS_ORIGIN`
 - `VITE_GITHUB_REPO`
