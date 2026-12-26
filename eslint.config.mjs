@@ -19,6 +19,7 @@ export default [
       "**/.venv/",
       "**/__pycache__/",
       "backend/build/",
+      "backend/data.local/",
       "frontend/android/",
       "frontend/ios/",
     ],

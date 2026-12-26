@@ -97,11 +97,15 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
   };
 
   if (command === "serve" && !isPreview && mode === "development") {
-    const localConfig = new URL(
-      "../backend/data.local/local-https.mjs",
+    const localCertificate = new URL(
+      "../backend/data.local/localhost-cert.txt",
       import.meta.url,
     );
-    if (existsSync(localConfig)) {
+    if (existsSync(localCertificate)) {
+      const localConfig = new URL(
+        "../backend/scripts/local-https/local-https.mjs",
+        import.meta.url,
+      );
       const { createLocalViteConfig } = (await import(
         /* @vite-ignore */ localConfig.href
       )) as {

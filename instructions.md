@@ -9,7 +9,7 @@ Use Node.js 24. Inspect scripts and configuration before running checks and obta
 Run client commands from the workspace root. The root scripts delegate to the `iqos-frontend` package in `frontend/`. Install workspace dependencies with `pnpm install --frozen-lockfile` using the single root lockfile.
 
 - `pnpm dev` starts the Vite development server. Vite can load protected environment files.
-- `pnpm --filter iqos-backend run dev` starts Fastify in watch mode. For browser sign-in, use the local HTTPS setup described in the [delivery plan](docs/backend/07-delivery.md#проверка-локально).
+- `pnpm --filter iqos-backend run dev` starts Fastify in watch mode. For browser sign-in on Windows, follow the [local HTTPS setup](README.md#локальный-https-для-входа-на-windows).
 - `pnpm build` checks types with `tsc -b` and builds the web app into protected `frontend/dist/`. `pnpm build:capacitor` checks types, builds the app into `frontend/dist-capacitor/`, and runs Capacitor sync. Both build scripts can write TypeScript build metadata to `frontend/node_modules/.tmp`.
 - `pnpm lint` writes ESLint's cache. `pnpm lint:fix` also applies fixes to files. Use `pnpm lint:all` for a full pass without cached results because type-aware rules can depend on other files.
 - `pnpm test` runs Vitest in both packages. `pnpm --filter iqos-backend run test` runs the backend suite. `pnpm test:watch` runs the frontend suite in watch mode. Use `pnpm --filter iqos-frontend exec vitest run src/path/to/file.test.ts` for an individual test.
