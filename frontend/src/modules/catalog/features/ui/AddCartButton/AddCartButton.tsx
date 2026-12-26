@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { observer } from "mobx-react-lite";
 import type { ReactNode } from "react";
 
-import { cartM } from "@/modules/cart/features/model/cartM";
+import { cartM } from "@/modules/cart";
 import { Button } from "@/shared/ui/Button";
 import { CounterBtns } from "@/shared/ui/CounterBtns";
 
@@ -15,6 +15,7 @@ interface IProps {
   isPending?: boolean;
   className?: string;
   addLabel?: string;
+  onConfirmVariant?: (() => void) | undefined;
 }
 
 export const AddCartButton = observer(
@@ -23,19 +24,13 @@ export const AddCartButton = observer(
     isPending = false,
     className,
     addLabel = "Добавить",
+    onConfirmVariant,
   }: IProps) => {
-    const {
-      setQuantity,
-      addToCart,
-      getCartItem,
-      getItemState,
-      canModify,
-      isProductAvailable,
-    } = cartM;
+    const { setQuantity, addToCart, getCartItem, getItemState, canModify } =
+      cartM;
 
-    const { id } = selectedProduct;
-    const itemInCart = getCartItem(id);
-    const isAvailable = isProductAvailable(selectedProduct);
+    const { variantId, available: isAvailable } = selectedProduct;
+    const itemInCart = getCartItem(variantId);
     const buttonClassName = className ?? "";
     const {
       isAddLoading,
@@ -44,10 +39,20 @@ export const AddCartButton = observer(
       isRemoveLoading,
       isCountChanged,
       canChangeQuantity,
-    } = getItemState(id);
+    } = getItemState(variantId);
 
     let control: ReactNode;
-    if (!isAvailable) {
+    if (onConfirmVariant) {
+      control = (
+        <Button
+          className={buttonClassName}
+          onClick={onConfirmVariant}
+          disabled={isPending}
+        >
+          Выбрать вариант
+        </Button>
+      );
+    } else if (!isAvailable) {
       control = (
         <Button className={buttonClassName} disabled>
           Нет в наличии
@@ -61,8 +66,8 @@ export const AddCartButton = observer(
           isDecLoading={isDecLoading || isRemoveLoading}
           isIncLoading={isIncLoading}
           isCountChanged={isCountChanged}
-          onDecrease={() => setQuantity(id, itemInCart.quantity - 1)}
-          onIncrease={() => setQuantity(id, itemInCart.quantity + 1)}
+          onDecrease={() => setQuantity(variantId, itemInCart.quantity - 1)}
+          onIncrease={() => setQuantity(variantId, itemInCart.quantity + 1)}
           disabled={!canChangeQuantity || isPending}
         />
       );

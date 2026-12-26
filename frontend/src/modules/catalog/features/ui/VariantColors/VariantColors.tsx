@@ -12,16 +12,16 @@ const MAX_VISIBLE_COLORS = 7;
 
 interface IProps {
   variants: IProductGroup["variants"];
-  selectedIdx: number;
+  selectedId: string | null;
   isPending: boolean;
-  onSelect: (idx: number) => void;
+  onSelect: (variantId: string) => void;
   onExpand?: (() => void) | undefined;
   forceShowAll?: boolean | undefined;
 }
 
 export const VariantsColors = ({
   variants,
-  selectedIdx,
+  selectedId,
   isPending,
   onSelect,
   onExpand,
@@ -38,23 +38,24 @@ export const VariantsColors = ({
       role="group"
       aria-label="Цвет"
     >
-      {variants.map(({ id, variantLabel }, idx) => {
+      {variants.map(({ variantId, variantLabel }, idx) => {
         const isHidden = hasMore && idx >= MAX_VISIBLE_COLORS;
+        const isSelected = selectedId === variantId;
 
         return (
           <button
-            key={id}
+            key={variantId}
             type="button"
             className={clsx(
               s.colorBtn,
-              selectedIdx === idx && s.activeColor,
+              isSelected && s.activeColor,
               isHidden && s.hiddenColor,
             )}
             style={{ backgroundColor: getColorHex(variantLabel) }}
-            onClick={() => onSelect(idx)}
+            onClick={() => onSelect(variantId)}
             disabled={isPending}
             aria-label={`Выбрать цвет: ${variantLabel}`}
-            aria-pressed={selectedIdx === idx}
+            aria-pressed={isSelected}
           />
         );
       })}

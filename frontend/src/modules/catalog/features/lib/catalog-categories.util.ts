@@ -1,4 +1,4 @@
-import { FilterGroups, UNCAT_ID } from "../model/constants";
+import { FilterGroups } from "../model/constants";
 import type {
   IFilterGroup,
   TCategory,
@@ -76,7 +76,7 @@ export function buildCategoryFilters(
 
   const populatedCategoryIds = new Set<string>();
   for (const { categoryId } of products) {
-    const mergedId = mergedIdByCategoryId.get(categoryId ?? UNCAT_ID);
+    const mergedId = mergedIdByCategoryId.get(categoryId);
     if (mergedId) populatedCategoryIds.add(mergedId);
   }
   const populatedCategories = mergedCategories.filter(({ id }) =>

@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { observer } from "mobx-react-lite";
 import { Suspense, useState } from "react";
 
-import { formatPrice } from "@/shared/lib/formatPrice";
+import { formatPriceMinor } from "@/shared/lib/formatPrice";
 import { PageLoader } from "@/shared/ui/PageLoader";
 
 import { useVariantTransition } from "../../hooks/useVariantTransition";
@@ -23,11 +23,17 @@ export const ProductCard = observer(
   ({ productGroup, loading }: Readonly<IProps>) => {
     const { baseName, type, variants } = productGroup;
 
-    const { selectedIdx, isPending, handleSelect } = useVariantTransition();
+    const { selectedProduct, selectedId, isPending, handleSelect } =
+      useVariantTransition(variants);
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const selectedProduct = variants[selectedIdx];
-    const { price, pictureUrl, categoryTitle } = selectedProduct;
+    const previewProduct = selectedProduct ?? variants[0];
+    if (!previewProduct) return null;
+
+    const { unitPriceMinor, pictureUrl, categoryTitle } = previewProduct;
     const showSelectedColor = type === "color" && variants.length > 1;
+    const confirmVariant = selectedProduct
+      ? undefined
+      : () => handleSelect(previewProduct.variantId);
 
     const onClose = (e?: MouseEvent | PointerEvent | KeyboardEvent) => {
       if ((e?.target as Element)?.closest(".toast-root")) {
@@ -50,7 +56,7 @@ export const ProductCard = observer(
               src={pictureUrl}
               alt={baseName}
               type={type}
-              variantLabel={selectedProduct.variantLabel}
+              variantLabel={previewProduct.variantLabel}
               className={s.img}
               placeholderClassName={s.placeholder}
               loading={loading}
@@ -70,7 +76,7 @@ export const ProductCard = observer(
             {showSelectedColor && (
               <h6 className={s.selectedColorName}>
                 <span className={clsx(isPending && s.selectedSkeleton)} />
-                {selectedProduct.variantLabel}
+                {previewProduct.variantLabel}
               </h6>
             )}
             {categoryTitle && <p className={s.category}>{categoryTitle}</p>}
@@ -79,7 +85,7 @@ export const ProductCard = observer(
           <div className={s.bottom}>
             <ProductVariants
               productGroup={productGroup}
-              selectedIdx={selectedIdx}
+              selectedId={selectedId}
               isPending={isPending}
               onSelect={handleSelect}
               onExpand={() => setIsModalOpen(true)}
@@ -87,12 +93,13 @@ export const ProductCard = observer(
 
             <div className={s.bottomWrap}>
               <b className={clsx(s.price, isPending && s.priceSkeleton)}>
-                {formatPrice(price)}
+                {formatPriceMinor(unitPriceMinor)}
               </b>
 
               <AddCartButton
-                selectedProduct={selectedProduct}
+                selectedProduct={previewProduct}
                 isPending={isPending}
+                onConfirmVariant={confirmVariant}
               />
             </div>
           </div>
@@ -102,9 +109,11 @@ export const ProductCard = observer(
           <Suspense fallback={<PageLoader hasOverlay />}>
             <LazyProductModal
               productGroup={productGroup}
-              selectedIdx={selectedIdx}
+              previewProduct={previewProduct}
+              selectedId={selectedId}
               isPending={isPending}
               onSelect={handleSelect}
+              onConfirmVariant={confirmVariant}
               onClose={onClose}
             />
           </Suspense>

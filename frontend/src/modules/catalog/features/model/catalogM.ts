@@ -1,10 +1,5 @@
 import { makeAutoObservable, observable, runInAction } from "mobx";
-import { Query } from "mobx-tanstack-query";
-import { queryClient } from "mobx-tanstack-query/preset";
 
-import { cartM } from "@/modules/cart/features/model/cartM";
-
-import { fetchCatalog } from "../api/fetchCatalog";
 import {
   buildCategoryFilters,
   buildChildrenMap,
@@ -13,7 +8,8 @@ import {
 } from "../lib/catalog-categories.util";
 import { getComparator } from "../lib/comparators";
 import { buildProductGroups } from "../lib/product-groups.util";
-import { CATALOG_DEFAULT, CATALOG_QUERY_KEY, UNCAT_ID } from "./constants";
+import { catalogQuery } from "./catalog-query";
+import { CATALOG_DEFAULT } from "./constants";
 import type { IProductGroup, TSortKey } from "./types";
 
 const GRID_TRANSITION_MS = 400;
@@ -48,16 +44,7 @@ class CatalogM {
   isTransitioning = false;
   #transitionTimer: ReturnType<typeof setTimeout> | null = null;
 
-  readonly catalogQuery = new Query({
-    queryClient,
-    queryKey: CATALOG_QUERY_KEY,
-    queryFn: async ({ signal }) => {
-      const catalog = await fetchCatalog({ signal });
-      cartM.syncCatalogAndNotify(catalog);
-      return catalog;
-    },
-    staleTime: 5 * 60 * 1000,
-  });
+  readonly catalogQuery = catalogQuery;
 
   constructor() {
     makeAutoObservable(this);
@@ -73,6 +60,10 @@ class CatalogM {
 
   get isReserveCatalog() {
     return this.catalogQuery.data?.source === "reserve";
+  }
+
+  get isLocalCatalog() {
+    return this.catalogQuery.data?.source === "local";
   }
 
   private get childrenMap() {
@@ -110,7 +101,7 @@ class CatalogM {
 
     return this.baseProductGroups.flatMap((group) => {
       const variants = group.variants.filter(({ categoryId }) =>
-        allowedCategoryIds.has(categoryId ?? UNCAT_ID),
+        allowedCategoryIds.has(categoryId),
       );
       if (variants.length === 0) return [];
       return [{ ...group, variants }];
@@ -163,7 +154,9 @@ class CatalogM {
 
   get isEmpty() {
     return (
-      this.catalogQuery.isSuccess && !this.showSkeleton && this.totalCount === 0
+      this.catalogQuery.data !== undefined &&
+      !this.showSkeleton &&
+      this.totalCount === 0
     );
   }
 

@@ -4,6 +4,8 @@ import { ApiError, apiError } from "./api-error";
 import { parseApiOrigin } from "./api-origin.util";
 
 type TWebAuthAction = "login" | "register" | "refresh" | "logout";
+type TApiPath =
+  `/api/auth/${TWebAuthAction | "me" | "logout-all"}` | "/api/catalog";
 
 const createClient = (withCredentials: boolean) =>
   axios.create({
@@ -19,10 +21,24 @@ const createClient = (withCredentials: boolean) =>
 export class ApiClient {
   private readonly origin: string | null;
   private readonly web = createClient(true);
-  private readonly protected = createClient(false);
+  private readonly withoutCookies = createClient(false);
 
   constructor(origin: string | null) {
     this.origin = parseApiOrigin(origin ?? undefined);
+  }
+
+  catalog(signal: AbortSignal, shouldRefresh: boolean): Promise<unknown> {
+    return this.request(
+      this.withoutCookies,
+      "/api/catalog",
+      {
+        method: "GET",
+        params: shouldRefresh ? { refresh: "1" } : undefined,
+        signal,
+        timeout: 30_000,
+      },
+      200,
+    );
   }
 
   webAuth(action: TWebAuthAction, data: object): Promise<unknown> {
@@ -40,7 +56,7 @@ export class ApiClient {
 
   me(token: string, signal: AbortSignal): Promise<unknown> {
     return this.request(
-      this.protected,
+      this.withoutCookies,
       "/api/auth/me",
       {
         method: "GET",
@@ -53,7 +69,7 @@ export class ApiClient {
 
   logoutAll(token: string): Promise<unknown> {
     return this.request(
-      this.protected,
+      this.withoutCookies,
       "/api/auth/logout-all",
       {
         method: "POST",
@@ -69,7 +85,7 @@ export class ApiClient {
 
   private async request(
     client: ReturnType<typeof createClient>,
-    url: `/api/auth/${TWebAuthAction | "me" | "logout-all"}`,
+    url: TApiPath,
     options: Parameters<typeof client.request>[0],
     expectedStatus: number,
   ): Promise<unknown> {
@@ -82,6 +98,8 @@ export class ApiClient {
         url: this.origin + url,
       });
     } catch {
+      if (options?.signal?.aborted)
+        throw new DOMException("Aborted", "AbortError");
       // Axios errors retain the request body and headers.
       throw new ApiError("NETWORK_UNCERTAIN");
     }

@@ -4,6 +4,8 @@ import { Toaster } from "sonner";
 
 import "@/app/styles/global.scss";
 import { AuthContext, createAuthModel, watchAuth } from "@/modules/auth";
+import { cartM } from "@/modules/cart";
+import { watchCatalog } from "@/modules/catalog";
 import { API_ORIGIN, IQOS_ORIGIN } from "@/shared/config/env";
 import { IS_ANDROID, IS_CAPACITOR } from "@/shared/config/platform";
 import { useVh } from "@/shared/hooks/useVh";
@@ -31,6 +33,11 @@ const App = () => {
 
   useEffect(checkForAndroidUpdate, []);
   useEffect(() => watchAuth(authM, API_ORIGIN, IS_ANDROID), []);
+  useEffect(() => {
+    const unsubscribe = watchCatalog(cartM.syncCatalogAndNotify);
+    void cartM.loadStore();
+    return unsubscribe;
+  }, []);
 
   return (
     <>

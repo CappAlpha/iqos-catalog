@@ -1,137 +1,66 @@
-import axios, { type AxiosRequestConfig } from "axios";
+import { ApiClient, ApiError } from "@/shared/api";
+import { API_ORIGIN } from "@/shared/config/env";
 
-import { FEED_URL } from "@/shared/config/env";
-import { formatError } from "@/shared/lib/axiosFormatError";
-import { logsM, type IAppLogger } from "@/shared/lib/logger";
-import { showToast } from "@/shared/lib/showToast";
+import type { TCatalogResult, TCategory, TProduct } from "../model/types";
 
-import { RESERVE_FEED_URL } from "../model/constants";
-import type { TCatalogResult, TFeedResult } from "../model/types";
-import { parseXmlCatalog } from "./feedParser";
+const client = new ApiClient(API_ORIGIN);
 
-interface IFetchParams {
-  feedUrl?: string;
-  signal?: AbortSignal;
-  timeout?: number;
-  logger?: IAppLogger;
-}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
-const LOG_PREFIX = "[CATALOG_FEED]";
+const isText = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0;
 
-async function executeRequest(
-  url: string,
-  signal: AbortSignal | undefined,
-  timeout: number,
-  logger: IAppLogger,
-): Promise<string> {
-  const startTime = Date.now();
+const isNullableText = (value: unknown): value is string | null =>
+  value === null || typeof value === "string";
 
-  const requestConfig: AxiosRequestConfig = {
-    responseType: "text",
-    timeout,
-    headers: {
-      Accept: "application/xml, text/xml, */*",
-    },
-  };
+const isCategory = (value: unknown): value is TCategory =>
+  isRecord(value) &&
+  isText(value.id) &&
+  isText(value.title) &&
+  isNullableText(value.parentId);
 
-  if (signal !== undefined) {
-    requestConfig.signal = signal;
-  }
+const isProduct = (value: unknown): value is TProduct =>
+  isRecord(value) &&
+  isText(value.productId) &&
+  typeof value.variantId === "string" &&
+  /^v1_[0-9a-f]{64}$/u.test(value.variantId) &&
+  isText(value.name) &&
+  isNullableText(value.description) &&
+  typeof value.unitPriceMinor === "number" &&
+  Number.isSafeInteger(value.unitPriceMinor) &&
+  value.unitPriceMinor >= 0 &&
+  value.currencyId === "RUB" &&
+  typeof value.available === "boolean" &&
+  isText(value.categoryId) &&
+  isNullableText(value.categoryTitle) &&
+  isNullableText(value.pictureUrl) &&
+  isNullableText(value.url);
 
-  const { data } = await axios.get<string>(url, requestConfig);
+const isCatalog = (value: unknown): value is TCatalogResult =>
+  isRecord(value) &&
+  Array.isArray(value.categories) &&
+  value.categories.every(isCategory) &&
+  Array.isArray(value.products) &&
+  value.products.length > 0 &&
+  value.products.every(isProduct) &&
+  (value.source === "local" ||
+    value.source === "primary" ||
+    value.source === "reserve") &&
+  typeof value.canCheckout === "boolean" &&
+  (value.source !== "reserve" || !value.canCheckout) &&
+  typeof value.catalogVersion === "string" &&
+  /^c1_[0-9a-f]{64}$/u.test(value.catalogVersion) &&
+  typeof value.fetchedAt === "number" &&
+  Number.isSafeInteger(value.fetchedAt) &&
+  value.fetchedAt >= 0;
 
-  const duration = Date.now() - startTime;
-
-  if (typeof data !== "string" || !data.trim()) {
-    logger.error(
-      `${LOG_PREFIX} Получен пустой или некорректный ответ от ${url} (${duration}мс).`,
-    );
-    throw new Error("Пустой или некорректный ответ от сервера");
-  }
-
-  const sizeKb = (new Blob([data]).size / 1024).toFixed(1);
-  logger.info(
-    `${LOG_PREFIX} Ответ получен: ${url} (${sizeKb} КБ, ${duration}мс).`,
-  );
+export async function fetchCatalog(
+  signal: AbortSignal,
+  shouldRefresh = false,
+): Promise<TCatalogResult> {
+  const data = await client.catalog(signal, shouldRefresh);
+  if (!isCatalog(data)) throw new ApiError("BAD_RESPONSE", 200);
 
   return data;
-}
-
-const throwIfAborted = (
-  error: unknown,
-  signal: AbortSignal | undefined,
-): void => {
-  const isAbortError = error instanceof Error && error.name === "AbortError";
-  if (axios.isCancel(error) || isAbortError || signal?.aborted) {
-    throw new DOMException("Aborted", "AbortError");
-  }
-};
-
-const loadFeed = async (
-  url: string,
-  signal: AbortSignal | undefined,
-  timeout: number,
-  logger: IAppLogger,
-): Promise<TFeedResult> => {
-  const xmlData = await executeRequest(url, signal, timeout, logger);
-  const result = parseXmlCatalog(xmlData, logger);
-
-  logger.success(
-    `${LOG_PREFIX} Фид успешно загружен и обработан (${url}): ${result.products.length} товаров, ${result.categories.length} категорий.`,
-  );
-
-  return result;
-};
-
-const notifyFallback = (
-  feedUrl: string,
-  error: unknown,
-  logger: IAppLogger,
-): void => {
-  const errorMsg = error instanceof Error ? error.message : String(error);
-  logger.warn(
-    `${LOG_PREFIX} Ошибка основного фида (${feedUrl}): ${errorMsg}. Переключение на резервный...`,
-  );
-
-  if (globalThis.window !== undefined) {
-    showToast({
-      title: `Ошибка основного фида (${feedUrl}), берём резервный...`,
-      type: "warning",
-    });
-  }
-};
-
-export async function fetchCatalog({
-  feedUrl = FEED_URL,
-  signal,
-  timeout = 30_000,
-  logger = logsM,
-}: IFetchParams = {}): Promise<TCatalogResult> {
-  logger.info(`${LOG_PREFIX} Начало загрузки каталога...`);
-
-  try {
-    logger.info(`${LOG_PREFIX} Запрос фида: ${feedUrl}`);
-
-    const result = await loadFeed(feedUrl, signal, timeout, logger);
-    return { ...result, source: "primary", fetchedAt: Date.now() };
-  } catch (error: unknown) {
-    throwIfAborted(error, signal);
-    notifyFallback(feedUrl, error, logger);
-  }
-
-  try {
-    logger.info(`${LOG_PREFIX} Запрос резервного фида: ${RESERVE_FEED_URL}...`);
-
-    const result = await loadFeed(RESERVE_FEED_URL, signal, timeout, logger);
-    return { ...result, source: "reserve", fetchedAt: Date.now() };
-  } catch (error: unknown) {
-    throwIfAborted(error, signal);
-
-    logger.error(
-      `${LOG_PREFIX} Ошибка: не удалось загрузить резервный каталог (${RESERVE_FEED_URL})`,
-      error,
-    );
-
-    throw formatError(error, timeout, "Не удалось загрузить каталог");
-  }
 }

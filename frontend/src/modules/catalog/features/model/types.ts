@@ -22,13 +22,13 @@ export type TMergedCategory = Pick<TCategory, "id" | "title"> & {
 };
 
 export type TProduct = {
-  id: string;
-  originalId?: string;
+  productId: string;
+  variantId: string;
   name: string;
   description: string | null;
-  price: number;
-  currencyId: string | null;
-  categoryId: string | null;
+  unitPriceMinor: number;
+  currencyId: "RUB";
+  categoryId: string;
   categoryTitle: string | null;
   pictureUrl: string | null;
   url: string | null;
@@ -42,13 +42,12 @@ export interface IProductGroup {
   variants: (TProduct & { variantLabel: string })[];
 }
 
-export type TFeedResult = {
+export type TCatalogResult = {
   categories: TCategory[];
   products: TProduct[];
-};
-
-export type TCatalogResult = TFeedResult & {
-  source: "primary" | "reserve";
+  source: "local" | "primary" | "reserve";
+  canCheckout: boolean;
+  catalogVersion: string;
   fetchedAt: number;
 };
 

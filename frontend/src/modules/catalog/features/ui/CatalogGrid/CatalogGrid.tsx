@@ -18,7 +18,7 @@ export const CatalogGrid = observer(() => {
     skeletonCount,
   } = catalogM;
 
-  if (error)
+  if (error && !catalogQuery.data)
     return (
       <div className={s.errorWrap}>
         <div className={s.errorTitle}>

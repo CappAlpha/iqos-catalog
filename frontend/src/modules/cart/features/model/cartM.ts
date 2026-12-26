@@ -1,43 +1,50 @@
 import {
-  autorun,
   compareShallow,
   computed,
   makeAutoObservable,
+  observableRef,
+  reaction,
   runInAction,
-  toJS,
 } from "mobx";
-import { queryClient } from "mobx-tanstack-query/preset";
 
-import { fetchCatalog } from "@/modules/catalog/features/api/fetchCatalog";
-import { CATALOG_QUERY_KEY } from "@/modules/catalog/features/model/constants";
-import type {
-  TCatalogResult,
-  TProduct,
-} from "@/modules/catalog/features/model/types";
-import { parseSafe } from "@/shared/lib/parseSafe";
+import {
+  refreshCatalog,
+  type TCatalogResult,
+  type TProduct,
+} from "@/modules/catalog";
 import { showToast } from "@/shared/lib/showToast";
 
-import { parseCartItems, parseOrders } from "../lib/cartValidation";
+import {
+  cartItemKey,
+  matchCartProduct,
+  toCartProduct,
+} from "../lib/cart-catalog.util";
+import {
+  readCartItems,
+  readLocalOrders,
+  writeCartItems,
+} from "../lib/cartValidation";
 import { storage } from "../lib/getStorage";
 import { CART_STORAGE_KEY, ORDERS_STORAGE_KEY } from "./constants";
 import type { TCartItem, TOrder } from "./types";
 
 type TGlobalActionType = "checkout" | "clear";
 type TCartActionType = "add" | "inc" | "dec" | "remove";
+type TItemAvailability =
+  "available" | "unavailable" | "unconfirmed" | "needs-selection";
 
 const CART_TRANSITION_MS = 400;
 const UNDO_TRANSITION_MS = 600;
 
-const getProductKey = (product: TProduct): string =>
-  `${product.originalId ?? product.id}:::${product.name.trim()}`;
-
-class CartM {
+export class CartM {
   displayedItems: TCartItem[] = [];
   orderHistory: TOrder[] = [];
   isInitialized = false;
   isLoadingStorage = false;
   storageError: string | null = null;
-  isReserveCatalog = false;
+  catalogSource: TCatalogResult["source"] | null = null;
+  catalogCanCheckout = false;
+  confirmedProducts: ReadonlyMap<string, TProduct> | null = null;
   isCheckingAvailability = false;
   recentOrderId: string | null = null;
 
@@ -49,26 +56,28 @@ class CartM {
   #recentOrderTimer: ReturnType<typeof setTimeout> | null = null;
   #storageWriteQueue: Promise<void> = Promise.resolve();
   #undoGeneration = 0;
-  #catalogProducts = new Map<string, TProduct>();
+  #hasLoadedLocalOrders = false;
+  #loadingLocalOrders: Promise<boolean> | undefined;
+  readonly #refreshCatalog: typeof refreshCatalog;
 
-  constructor() {
+  constructor(refresh: typeof refreshCatalog) {
+    this.#refreshCatalog = refresh;
+
     makeAutoObservable(
       this,
-      { items: computed({ equals: compareShallow }) },
+      {
+        items: computed({ equals: compareShallow }),
+        confirmedProducts: observableRef,
+      },
       { autoBind: true },
     );
 
-    autorun(() => {
-      if (!this.isInitialized) return;
-      const value = JSON.stringify(this.items);
-      this.persist(CART_STORAGE_KEY, value);
-    });
-
-    autorun(() => {
-      if (!this.isInitialized) return;
-      const value = JSON.stringify(toJS(this.orderHistory));
-      this.persist(ORDERS_STORAGE_KEY, value);
-    });
+    reaction(
+      () => (this.isInitialized ? writeCartItems(this.items) : null),
+      (value) => {
+        if (value !== null) this.persist(CART_STORAGE_KEY, value);
+      },
+    );
   }
 
   private readonly persist = (key: string, value: string) => {
@@ -119,8 +128,7 @@ class CartM {
     const timer = setTimeout(() => {
       runInAction(() => {
         if (action === "remove") this.removeDisplayedItem(productId);
-        this.activeTransitions.delete(productId);
-        this.#itemTimers.delete(productId);
+        this.finishItemTransition(productId);
         onComplete?.();
       });
     }, duration);
@@ -128,9 +136,16 @@ class CartM {
     this.#itemTimers.set(productId, timer);
   }
 
+  private finishItemTransition(key: string) {
+    const timer = this.#itemTimers.get(key);
+    if (timer) clearTimeout(timer);
+    this.#itemTimers.delete(key);
+    this.activeTransitions.delete(key);
+  }
+
   private removeDisplayedItem(productId: string) {
     this.displayedItems = this.displayedItems.filter(
-      ({ product }) => product.id !== productId,
+      (item) => cartItemKey(item) !== productId,
     );
   }
 
@@ -141,24 +156,21 @@ class CartM {
     this.storageError = null;
 
     try {
-      const [{ value: cart }, { value: orders }] = await Promise.all([
-        storage.get(CART_STORAGE_KEY),
-        storage.get(ORDERS_STORAGE_KEY),
-      ]);
+      const { value } = await storage.get(CART_STORAGE_KEY);
+      const items = readCartItems(value);
 
       runInAction(() => {
-        this.displayedItems = parseCartItems(parseSafe<unknown>(cart, []));
+        this.displayedItems = items;
         this.syncItemsWithCatalog();
-        this.orderHistory = parseOrders(parseSafe<unknown>(orders, []));
         this.isInitialized = true;
       });
 
-      if (this.#catalogProducts.size > 0) this.notifyUnavailableItems();
+      void this.loadLocalHistory();
+      if (this.confirmedProducts) this.notifyUnavailableItems();
     } catch (e) {
       console.error("Ошибка загрузки хранилища", e);
       runInAction(() => {
-        this.storageError =
-          "Не удалось загрузить корзину и историю заказов. Повторите попытку.";
+        this.storageError = "Не удалось загрузить корзину. Повторите попытку.";
       });
     } finally {
       runInAction(() => {
@@ -167,12 +179,37 @@ class CartM {
     }
   };
 
+  private loadLocalHistory(): Promise<boolean> {
+    if (this.#hasLoadedLocalOrders) return Promise.resolve(true);
+
+    this.#loadingLocalOrders ??= storage
+      .get(ORDERS_STORAGE_KEY)
+      .then(({ value }) => {
+        const orders = readLocalOrders(value);
+        runInAction(() => {
+          this.orderHistory = orders;
+          this.#hasLoadedLocalOrders = true;
+        });
+        return true;
+      })
+      .catch((error: unknown) => {
+        console.error("Ошибка загрузки истории заказов", error);
+        return false;
+      })
+      .finally(() => {
+        this.#loadingLocalOrders = undefined;
+      });
+
+    return this.#loadingLocalOrders;
+  }
+
   syncCatalogAndNotify = (catalog: TCatalogResult) => {
-    this.isReserveCatalog = catalog.source === "reserve";
+    this.catalogSource = catalog.source;
+    this.catalogCanCheckout = catalog.canCheckout;
     if (this.isReserveCatalog) return;
 
-    this.#catalogProducts = new Map(
-      catalog.products.map((product) => [getProductKey(product), product]),
+    this.confirmedProducts = new Map(
+      catalog.products.map((product) => [product.variantId, product]),
     );
     this.syncItemsWithCatalog();
     if (this.isInitialized && !this.isCheckingAvailability) {
@@ -182,7 +219,7 @@ class CartM {
 
   private notifyUnavailableItems = () => {
     const unavailableItems = this.items.filter(
-      ({ product }) => !product.available,
+      (item) => this.getItemAvailability(item) === "unavailable",
     );
 
     if (unavailableItems.length === 0) return;
@@ -196,23 +233,21 @@ class CartM {
     });
   };
 
-  private refreshAvailability = async () => {
-    runInAction(() => {
-      this.isCheckingAvailability = true;
-    });
+  refreshAvailability = async () => {
+    if (this.isCartBusy) return false;
+    this.isCheckingAvailability = true;
 
     try {
-      const catalog = await fetchCatalog();
-      queryClient.setQueryData(CATALOG_QUERY_KEY, catalog);
-      this.syncCatalogAndNotify(catalog);
-
-      if (catalog.source !== "reserve") return true;
+      const catalog = await this.#refreshCatalog();
+      if (catalog.canCheckout) return true;
 
       showToast({
         title: "Не удалось проверить наличие товаров",
         type: "warning",
         description:
-          "Доступен только резервный каталог. Повторите оформление позже.",
+          catalog.source === "reserve"
+            ? "Доступен только резервный каталог. Повторите проверку позже."
+            : "Оформление временно недоступно.",
       });
       return false;
     } catch (error: unknown) {
@@ -231,37 +266,62 @@ class CartM {
   };
 
   private syncItemsWithCatalog = () => {
-    if (this.#catalogProducts.size === 0) return;
+    if (!this.confirmedProducts) return;
 
-    this.displayedItems = this.displayedItems.map((item) => {
-      if (this.isRemoving(item)) return item;
+    const itemsByKey = new Map<string, TCartItem>();
+    for (const item of this.items) {
+      const updated = this.syncItemWithCatalog(item);
+      const key = cartItemKey(updated);
+      const existing = itemsByKey.get(key);
+      if (existing) {
+        existing.quantity += updated.quantity;
+      } else {
+        itemsByKey.set(key, updated);
+      }
+    }
 
-      const catalogProduct = this.#catalogProducts.get(
-        getProductKey(item.product),
-      );
-
-      return {
-        ...item,
-        product: catalogProduct
-          ? {
-              ...catalogProduct,
-              id: item.product.id,
-              originalId: catalogProduct.originalId ?? catalogProduct.id,
-            }
-          : { ...item.product, available: false },
-      };
-    });
-  };
-
-  isProductAvailable = (product: TProduct) => {
-    return (
-      this.#catalogProducts.get(getProductKey(product))?.available ??
-      product.available
+    const items = Array.from(itemsByKey.values());
+    const removing = this.displayedItems.filter((item) =>
+      this.isRemoving(item),
     );
+    for (const item of removing) {
+      const key = cartItemKey(item);
+      if (itemsByKey.has(key)) {
+        // A legacy line can resolve to the variant whose old card is animating out.
+        this.finishItemTransition(key);
+      } else {
+        items.splice(this.displayedItems.indexOf(item), 0, item);
+      }
+    }
+    this.displayedItems = items;
   };
+
+  private syncItemWithCatalog({ product, quantity }: TCartItem): TCartItem {
+    const match =
+      this.confirmedProducts &&
+      matchCartProduct(product, this.confirmedProducts);
+    return { product: match ? toCartProduct(match) : product, quantity };
+  }
+
+  get isReserveCatalog() {
+    return this.catalogSource === "reserve";
+  }
+
+  getItemAvailability = (item: TCartItem): TItemAvailability => {
+    if (!this.confirmedProducts) return "unconfirmed";
+
+    const product = this.confirmedProducts.get(cartItemKey(item));
+    if (!product)
+      return this.isReserveCatalog ? "unconfirmed" : "needs-selection";
+
+    return product.available ? "available" : "unavailable";
+  };
+
+  getItemPriceMinor = (item: TCartItem) =>
+    this.confirmedProducts?.get(cartItemKey(item))?.unitPriceMinor;
 
   getCartItem = (productId: string) => {
-    return this.items.find((item) => item.product.id === productId);
+    return this.items.find((item) => cartItemKey(item) === productId);
   };
 
   getItemState = (productId: string) => {
@@ -293,8 +353,8 @@ class CartM {
     return this.globalAction === "clear";
   }
 
-  private isRemoving({ product }: TCartItem) {
-    return this.activeTransitions.get(product.id) === "remove";
+  private isRemoving(item: TCartItem) {
+    return this.activeTransitions.get(cartItemKey(item)) === "remove";
   }
 
   get items() {
@@ -316,15 +376,17 @@ class CartM {
     return this.availableItems.length;
   }
 
-  get totalPrice() {
+  get totalPriceMinor() {
     return this.availableItems.reduce(
-      (sum, item) => sum + (item.product.price ?? 0) * item.quantity,
+      (sum, item) => sum + (this.getItemPriceMinor(item) ?? 0) * item.quantity,
       0,
     );
   }
 
   private get availableItems() {
-    return this.items.filter(({ product }) => product.available);
+    return this.items.filter(
+      (item) => this.getItemAvailability(item) === "available",
+    );
   }
 
   get isEmpty() {
@@ -336,17 +398,22 @@ class CartM {
   }
 
   addToCart = (product: TProduct) => {
-    if (!this.canModify || !this.isProductAvailable(product)) return;
+    if (!this.canModify || !product.available) return;
 
-    const existingItem = this.getCartItem(product.id);
+    const { variantId } = product;
+    const existingItem = this.getCartItem(variantId);
 
     if (existingItem) {
-      this.setQuantity(product.id, existingItem.quantity + 1);
+      this.changeQuantity(variantId, existingItem, existingItem.quantity + 1);
       return;
     }
 
-    this.startItemTransition(product.id, "add");
-    this.displayedItems.push({ product, quantity: 1 });
+    this.startItemTransition(variantId, "add");
+    const confirmed = this.confirmedProducts?.get(variantId);
+    this.displayedItems.push({
+      product: toCartProduct(confirmed ?? product),
+      quantity: 1,
+    });
 
     showToast({
       title: "Товар добавлен в корзину",
@@ -355,24 +422,16 @@ class CartM {
     });
   };
 
-  private returnItemToCart(
-    productId: string,
-    item: TCartItem,
-    undoGeneration: number,
-  ) {
-    if (
-      !this.canModify ||
-      undoGeneration !== this.#undoGeneration ||
-      this.getCartItem(productId) ||
-      !this.isProductAvailable(item.product)
-    ) {
-      return;
-    }
+  private returnItemToCart(item: TCartItem, undoGeneration: number) {
+    if (!this.canModify || undoGeneration !== this.#undoGeneration) return;
+    const updated = this.syncItemWithCatalog(item);
+    const key = cartItemKey(updated);
+    if (this.getCartItem(key)) return;
 
-    this.startItemTransition(productId, "add", {
+    this.startItemTransition(key, "add", {
       duration: UNDO_TRANSITION_MS,
     });
-    this.displayedItems.push(item);
+    this.displayedItems.push(updated);
   }
 
   removeFromCart = (productId: string) => {
@@ -390,7 +449,7 @@ class CartM {
           type: "success",
           description: item.product.name,
           buttonLabel: "Вернуть",
-          action: () => this.returnItemToCart(productId, item, undoGeneration),
+          action: () => this.returnItemToCart(item, undoGeneration),
         });
       },
     });
@@ -405,12 +464,18 @@ class CartM {
     }
 
     const item = this.getCartItem(productId);
-    if (!item || !this.isProductAvailable(item.product)) return;
-
-    const action = quantity > item.quantity ? "inc" : "dec";
-    this.startItemTransition(productId, action);
-    item.quantity = quantity;
+    if (!item || !Number.isSafeInteger(quantity)) return;
+    const availability = this.getItemAvailability(item);
+    if (availability !== "available" && availability !== "unconfirmed") return;
+    this.changeQuantity(productId, item, quantity);
   };
+
+  private changeQuantity(key: string, item: TCartItem, quantity: number) {
+    if (!Number.isSafeInteger(quantity) || quantity === item.quantity) return;
+    const action = quantity > item.quantity ? "inc" : "dec";
+    this.startItemTransition(key, action);
+    item.quantity = quantity;
+  }
 
   clearCart = () => {
     if (!this.canModify || this.isEmpty) return;
@@ -426,13 +491,13 @@ class CartM {
   removeUnavailableItems = () => {
     if (!this.canModify) return;
 
-    const unavailableCount = this.items.filter(
-      ({ product }) => !product.available,
-    ).length;
+    const isUnavailable = (item: TCartItem) =>
+      this.getItemAvailability(item) === "unavailable";
+    const unavailableCount = this.items.filter(isUnavailable).length;
     if (unavailableCount === 0) return;
 
     this.displayedItems = this.displayedItems.filter(
-      (item) => item.product.available || this.isRemoving(item),
+      (item) => !isUnavailable(item) || this.isRemoving(item),
     );
     showToast({
       title:
@@ -450,22 +515,26 @@ class CartM {
   };
 
   private checkAvailabilityAndCheckout = async () => {
-    const previouslyAvailable = new Set(
-      this.availableItems.map(({ product }) => getProductKey(product)),
-    );
+    if (!(await this.loadLocalHistory())) {
+      showToast({
+        title: "Не удалось загрузить историю заказов",
+        type: "error",
+      });
+      return;
+    }
+    if (!this.canModify) return;
 
+    const previouslyAvailable = new Set(this.availableItems.map(cartItemKey));
     const isAvailabilityCheckSuccessful = await this.refreshAvailability();
     if (!isAvailabilityCheckSuccessful) return;
 
     const newlyUnavailable = this.items.filter(
       (item) =>
-        previouslyAvailable.has(getProductKey(item.product)) &&
-        !item.product.available,
+        previouslyAvailable.has(cartItemKey(item)) &&
+        this.getItemAvailability(item) !== "available",
     );
-    const newlyAvailable = this.items.filter(
-      (item) =>
-        !previouslyAvailable.has(getProductKey(item.product)) &&
-        item.product.available,
+    const newlyAvailable = this.availableItems.filter(
+      (item) => !previouslyAvailable.has(cartItemKey(item)),
     );
 
     if (newlyUnavailable.length > 0 || newlyAvailable.length > 0) {
@@ -520,8 +589,14 @@ class CartM {
   };
 
   private executeCheckout = () => {
-    const orderItems = toJS(this.availableItems);
-    const orderTotalPrice = this.totalPrice;
+    const orderItems = this.availableItems.map((item) => ({
+      product: { id: cartItemKey(item), name: item.product.name },
+      quantity: item.quantity,
+    }));
+    const orderedVariants = new Set(
+      orderItems.map(({ product }) => product.id),
+    );
+    const orderTotalPrice = this.totalPriceMinor / 100;
 
     this.runGlobalTransition("checkout", () => {
       const orderId = crypto.randomUUID();
@@ -532,9 +607,11 @@ class CartM {
         items: orderItems,
         totalPrice: orderTotalPrice,
       });
+      this.persist(ORDERS_STORAGE_KEY, JSON.stringify(this.orderHistory));
 
       this.displayedItems = this.displayedItems.filter(
-        (item) => !item.product.available || this.isRemoving(item),
+        (item) =>
+          !orderedVariants.has(cartItemKey(item)) || this.isRemoving(item),
       );
 
       this.recentOrderId = orderId;
@@ -554,5 +631,4 @@ class CartM {
   };
 }
 
-export const cartM = new CartM();
-void cartM.loadStore();
+export const cartM = new CartM(refreshCatalog);

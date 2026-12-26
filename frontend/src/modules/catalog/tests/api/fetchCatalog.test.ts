@@ -1,103 +1,129 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { fetchCatalog } from "../../features/api/fetchCatalog";
-import type { TFeedResult } from "../../features/model/types";
+import type { TCatalogResult } from "../../features/model/types";
 
-const mocks = vi.hoisted(() => ({
-  get: vi.fn(),
-  parse: vi.fn<(xml: string) => TFeedResult>(),
-  logger: {
-    info: vi.fn(),
-    success: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-  },
-}));
-
-vi.mock("axios", () => ({
-  default: { get: mocks.get, isCancel: () => false },
-}));
 vi.mock("@/shared/config/env", () => ({
-  FEED_URL: "https://example.invalid/feed",
-}));
-vi.mock("../../features/model/constants", () => ({
-  RESERVE_FEED_URL: "/reserve.xml",
-}));
-vi.mock("../../features/api/feedParser", () => ({
-  parseXmlCatalog: mocks.parse,
-}));
-vi.mock("@/shared/lib/logger", () => ({ logsM: mocks.logger }));
-vi.mock("@/shared/lib/showToast", () => ({
-  showToast: vi.fn(),
-}));
-vi.mock("@/shared/lib/axiosFormatError", () => ({
-  formatError: (error: unknown) => error,
+  API_ORIGIN: "https://api.example.test",
 }));
 
-const feed: TFeedResult = { categories: [], products: [] };
+const catalog: TCatalogResult = {
+  products: [
+    {
+      productId: "BV004454",
+      variantId: `v1_${"1".repeat(64)}`,
+      name: "Стики, пачка",
+      description: "<p>Название &amp; состав<br />Формат</p>",
+      unitPriceMinor: 21015,
+      currencyId: "RUB",
+      available: true,
+      categoryId: "sticks",
+      categoryTitle: null,
+      pictureUrl: null,
+      url: null,
+    },
+  ],
+  categories: [],
+  source: "local",
+  canCheckout: true,
+  catalogVersion: `c1_${"2".repeat(64)}`,
+  fetchedAt: 12345,
+};
 
-describe("fetchCatalog source metadata", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    mocks.parse.mockReturnValue(feed);
+const json = (body: object, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
   });
 
-  it("marks a successful primary request with its load time", async () => {
-    mocks.get.mockResolvedValue({ data: "<primary />" });
-    const startedAt = Date.now();
+afterEach(() => vi.unstubAllGlobals());
 
-    const result = await fetchCatalog();
+it.each(["local", "primary", "reserve"] as const)(
+  "читает публичный снимок %s через HTTPS",
+  async (source) => {
+    const snapshot = { ...catalog, source, canCheckout: source !== "reserve" };
+    const fetch = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValue(json(snapshot));
+    vi.stubGlobal("fetch", fetch);
 
-    expect(result).toMatchObject({
-      ...feed,
-      source: "primary",
-    });
-    expect(result.fetchedAt).toBeGreaterThanOrEqual(startedAt);
-    expect(result.fetchedAt).toBeLessThanOrEqual(Date.now());
-    expect(mocks.get).toHaveBeenCalledTimes(1);
-    expect(mocks.get).toHaveBeenCalledWith("https://example.invalid/feed", {
-      responseType: "text",
-      headers: { Accept: "application/xml, text/xml, */*" },
-      timeout: 30_000,
-    });
-  });
-
-  it("marks the bundled fallback as reserve after a primary failure", async () => {
-    mocks.get.mockRejectedValueOnce(new Error("Offline"));
-    mocks.get.mockResolvedValueOnce({ data: "<reserve />" });
-
-    const result = await fetchCatalog();
-
-    expect(result.source).toBe("reserve");
-    expect(result.fetchedAt).toBeGreaterThan(0);
-    expect(mocks.get).toHaveBeenNthCalledWith(
-      2,
-      "/reserve.xml",
-      expect.any(Object),
+    await expect(fetchCatalog(new AbortController().signal)).resolves.toEqual(
+      snapshot,
     );
+
+    const request = fetch.mock.calls[0][0];
+    expect(request.url).toBe("https://api.example.test/api/catalog");
+    expect(request.credentials).toBe("omit");
+    expect(request.headers.has("authorization")).toBe(false);
+    expect(request.cache).toBe("no-store");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("обходит серверный кеш при повторной проверке и передаёт тип ошибки", async () => {
+  const fetch = vi
+    .fn<(request: Request) => Promise<Response>>()
+    .mockResolvedValue(json({ error: { code: "CATALOG_UNAVAILABLE" } }, 503));
+  vi.stubGlobal("fetch", fetch);
+
+  await expect(
+    fetchCatalog(new AbortController().signal, true),
+  ).rejects.toMatchObject({
+    code: "CATALOG_UNAVAILABLE",
+    status: 503,
   });
+  expect(fetch.mock.calls[0][0].url).toBe(
+    "https://api.example.test/api/catalog?refresh=1",
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
 
-  it("uses the reserve feed when the primary XML cannot be parsed", async () => {
-    mocks.get.mockResolvedValue({ data: "<feed />" });
-    mocks.parse.mockImplementationOnce(() => {
-      throw new Error("Invalid XML");
-    });
+it("отклоняет цены с дробными копейками и разрешение оформления на резерве", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      json({
+        ...catalog,
+        products: [{ ...catalog.products[0], unitPriceMinor: 100.15 }],
+      }),
+    )
+    .mockResolvedValueOnce(
+      json({ ...catalog, source: "reserve", canCheckout: true }),
+    );
+  vi.stubGlobal("fetch", fetch);
 
-    expect((await fetchCatalog()).source).toBe("reserve");
-    expect(mocks.get).toHaveBeenCalledTimes(2);
+  const { signal } = new AbortController();
+  await expect(fetchCatalog(signal)).rejects.toMatchObject({
+    code: "BAD_RESPONSE",
   });
-
-  it("does not fall back after cancellation", async () => {
-    mocks.get.mockRejectedValue(new DOMException("Aborted", "AbortError"));
-
-    await expect(fetchCatalog()).rejects.toMatchObject({ name: "AbortError" });
-    expect(mocks.get).toHaveBeenCalledTimes(1);
+  await expect(fetchCatalog(signal)).rejects.toMatchObject({
+    code: "BAD_RESPONSE",
   });
+});
 
-  it("rejects if neither source can be loaded", async () => {
-    mocks.get.mockRejectedValue(new Error("Offline"));
+it("прерывает запрос без попытки обратиться к другому источнику", async () => {
+  const fetchStarted = Promise.withResolvers<void>();
+  const fetch = vi.fn(
+    (request: Request) =>
+      new Promise<Response>((_, reject) => {
+        request.signal.addEventListener(
+          "abort",
+          () => reject(new DOMException("Aborted", "AbortError")),
+          { once: true },
+        );
+        fetchStarted.resolve();
+      }),
+  );
+  vi.stubGlobal("fetch", fetch);
 
-    await expect(fetchCatalog()).rejects.toThrow("Offline");
-    expect(mocks.get).toHaveBeenCalledTimes(2);
-  });
+  const abort = new AbortController();
+  const assertion = expect(fetchCatalog(abort.signal)).rejects.toHaveProperty(
+    "name",
+    "AbortError",
+  );
+  await fetchStarted.promise;
+  abort.abort();
+
+  await assertion;
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

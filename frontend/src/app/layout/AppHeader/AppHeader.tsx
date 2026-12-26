@@ -9,7 +9,7 @@ import {
 } from "@/assets/icons";
 import { useAuth } from "@/modules/auth";
 import { bluetoothM } from "@/modules/bluetooth/features/model/bluetoothM";
-import { cartM } from "@/modules/cart/features/model/cartM";
+import { cartM } from "@/modules/cart";
 import { usbM } from "@/modules/usb/features/model/usbM";
 import {
   BLUETOOTH_SUPPORT,

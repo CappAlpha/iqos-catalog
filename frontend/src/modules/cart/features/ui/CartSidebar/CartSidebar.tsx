@@ -1,7 +1,8 @@
 import clsx from "clsx";
 import { observer } from "mobx-react-lite";
 
-import { formatPrice } from "@/shared/lib/formatPrice";
+import { catalogQuery } from "@/modules/catalog";
+import { formatPriceMinor } from "@/shared/lib/formatPrice";
 import { pluralize } from "@/shared/lib/pluralize";
 import { Button } from "@/shared/ui/Button";
 
@@ -11,7 +12,7 @@ import s from "./CartSidebar.module.scss";
 
 export const CartSidebar = observer(() => {
   const {
-    totalPrice,
+    totalPriceMinor,
     uniqueItemsCount,
     totalItems,
     checkout,
@@ -19,10 +20,17 @@ export const CartSidebar = observer(() => {
     isCheckingAvailability,
     hasAvailableItems,
     isReserveCatalog,
+    catalogSource,
+    catalogCanCheckout,
+    refreshAvailability,
   } = cartM;
 
-  const priceText = formatPrice(totalPrice);
+  const { isFetching, isError } = catalogQuery;
+  const priceText = formatPriceMinor(totalPriceMinor);
   const pluralizeItems = pluralize("товар", "товара", "товаров");
+  const canCheckout =
+    hasAvailableItems && catalogCanCheckout && !isError && !isFetching;
+  const showRetry = isReserveCatalog || isError;
 
   return (
     <aside className={s.sidebar}>
@@ -57,20 +65,29 @@ export const CartSidebar = observer(() => {
             </span>{" "}
           </p>
         </div>
+        {catalogSource === "local" && !isError && <p>Тестовый каталог.</p>}
+        {isError && <p>Не удалось проверить цены и наличие.</p>}
         {isReserveCatalog && (
-          <p>
-            Цены и наличие не подтверждены. При оформлении повторим запрос
-            основного каталога.
-          </p>
+          <p>Оформление недоступно при резервном каталоге.</p>
         )}
-        <Button
-          className={s.checkoutBtn}
-          onClick={checkout}
-          disabled={!hasAvailableItems}
-          loading={isCheckingAvailability}
-        >
-          Оформить заказ
-        </Button>
+        {showRetry ? (
+          <Button
+            className={s.checkoutBtn}
+            onClick={refreshAvailability}
+            loading={isFetching || isCheckingAvailability}
+          >
+            Проверить каталог
+          </Button>
+        ) : (
+          <Button
+            className={s.checkoutBtn}
+            onClick={checkout}
+            disabled={!canCheckout}
+            loading={isFetching || isCheckingAvailability}
+          >
+            Оформить заказ
+          </Button>
+        )}
       </div>
     </aside>
   );

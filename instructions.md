@@ -63,10 +63,9 @@ For timing comparisons, measure from the start of the CI run to `Create GitHub R
 The web and APK builds receive these optional build-time variables in CI from repository variables.
 
 - `VITE_IQOS_ORIGIN`
-- `VITE_FEED_URL`
 - `VITE_GITHUB_REPO`
 
-[The environment config](frontend/src/shared/config/env.ts) uses defaults for unset variables and empty strings. It uses other values as supplied, including whitespace and trailing slashes. The default feed URL appends `/mindbox_feed.xml` to `IQOS_ORIGIN`, so configure `VITE_IQOS_ORIGIN` without a trailing slash. Vite resolves environment files from the workspace root.
+The [client configuration](frontend/src/shared/config/env.ts) uses defaults for unset or empty `VITE_IQOS_ORIGIN` and `VITE_GITHUB_REPO`. The catalog uses `VITE_API_BASE_URL` as its HTTPS origin. The server config selects the XML source. Vite resolves environment files from the workspace root.
 
 Environment files, including `.env.example` and `.env`, are protected by the global rules. Do not read, copy, create, or modify them without explicit permission for the exact paths and operations. A successful build alone does not verify that API URLs are configured or that runtime requests work.
 

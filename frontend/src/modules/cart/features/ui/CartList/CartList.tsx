@@ -1,5 +1,6 @@
 import { observer } from "mobx-react-lite";
 
+import { cartItemKey } from "../../lib/cart-catalog.util";
 import { cartM } from "../../model/cartM";
 import { CartItemCard } from "../CartItemCard";
 
@@ -11,7 +12,7 @@ export const CartList = observer(() => {
   return (
     <div className={s.root}>
       {displayedItems.map((item) => (
-        <CartItemCard key={item.product.id} item={item} />
+        <CartItemCard key={cartItemKey(item)} item={item} />
       ))}
     </div>
   );

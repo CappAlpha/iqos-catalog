@@ -11,6 +11,7 @@ const ApiErrorCodes = [
   "ORIGIN_FORBIDDEN",
   "HTTPS_REQUIRED",
   "DATABASE_UNAVAILABLE",
+  "CATALOG_UNAVAILABLE",
   "PAYLOAD_TOO_LARGE",
 ] as const;
 

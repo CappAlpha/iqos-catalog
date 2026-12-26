@@ -4,16 +4,16 @@ import { VariantsSizes } from "../VariantSizes";
 
 interface IProps {
   productGroup: IProductGroup;
-  selectedIdx: number;
+  selectedId: string | null;
   isPending: boolean;
-  onSelect: (idx: number) => void;
+  onSelect: (variantId: string) => void;
   onExpand?: () => void;
   forceShowAllColors?: boolean;
 }
 
 export const ProductVariants = ({
   productGroup,
-  selectedIdx,
+  selectedId,
   isPending,
   onSelect,
   onExpand,
@@ -29,7 +29,7 @@ export const ProductVariants = ({
     return (
       <VariantsColors
         variants={variants}
-        selectedIdx={selectedIdx}
+        selectedId={selectedId}
         isPending={isPending}
         onSelect={onSelect}
         onExpand={onExpand}
@@ -41,7 +41,7 @@ export const ProductVariants = ({
   return (
     <VariantsSizes
       variants={variants}
-      selectedIdx={selectedIdx}
+      selectedId={selectedId}
       isPending={isPending}
       onSelect={onSelect}
     />

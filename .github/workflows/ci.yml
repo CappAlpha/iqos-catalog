@@ -35,13 +35,11 @@ jobs:
         run: pnpm run build:capacitor
         env:
           VITE_IQOS_ORIGIN: ${{ vars.VITE_IQOS_ORIGIN }}
-          VITE_FEED_URL: ${{ vars.VITE_FEED_URL }}
           VITE_GITHUB_REPO: ${{ vars.VITE_GITHUB_REPO }}
 
       - run: pnpm run build
         env:
           VITE_IQOS_ORIGIN: ${{ vars.VITE_IQOS_ORIGIN }}
-          VITE_FEED_URL: ${{ vars.VITE_FEED_URL }}
           VITE_GITHUB_REPO: ${{ vars.VITE_GITHUB_REPO }}
 
       # Fix 404 error on page update
@@ -112,7 +110,6 @@ jobs:
       - run: pnpm run build:capacitor
         env:
           VITE_IQOS_ORIGIN: ${{ vars.VITE_IQOS_ORIGIN }}
-          VITE_FEED_URL: ${{ vars.VITE_FEED_URL }}
           VITE_GITHUB_REPO: ${{ vars.VITE_GITHUB_REPO }}
 
       - name: Make gradlew executable

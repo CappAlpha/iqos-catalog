@@ -3,11 +3,12 @@ import { observer } from "mobx-react-lite";
 import { useState } from "react";
 
 import { TrashIcon } from "@/assets/icons";
-import { formatPrice } from "@/shared/lib/formatPrice";
+import { formatPriceMinor } from "@/shared/lib/formatPrice";
 import { Button } from "@/shared/ui/Button";
 import { CounterBtns } from "@/shared/ui/CounterBtns";
 import { ImagePlaceholder } from "@/shared/ui/ImagePlaceholder";
 
+import { cartItemKey } from "../../lib/cart-catalog.util";
 import { cartM } from "../../model/cartM";
 import type { TCartItem } from "../../model/types";
 
@@ -20,11 +21,29 @@ interface IProps {
 export const CartItemCard = observer(({ item }: IProps) => {
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
   const {
-    product: { pictureUrl, name, categoryTitle, id, price, available },
+    product: { pictureUrl, name, categoryTitle, variantId },
     quantity,
   } = item;
 
-  const { removeFromCart, setQuantity, getItemState } = cartM;
+  const {
+    removeFromCart,
+    setQuantity,
+    getItemState,
+    getItemAvailability,
+    getItemPriceMinor,
+  } = cartM;
+  const id = cartItemKey(item);
+  const availability = getItemAvailability(item);
+  const isAvailable = availability === "available";
+  const canAdjustQuantity =
+    isAvailable || (availability === "unconfirmed" && variantId !== null);
+  const priceMinor = isAvailable ? getItemPriceMinor(item) : undefined;
+  const statusText = {
+    available: null,
+    unavailable: "Нет в наличии",
+    unconfirmed: "Цена и наличие не подтверждены",
+    "needs-selection": "Выберите товар заново в каталоге",
+  }[availability];
 
   const hasImageError = pictureUrl !== null && failedImageUrl === pictureUrl;
 
@@ -43,10 +62,10 @@ export const CartItemCard = observer(({ item }: IProps) => {
         s.root,
         isAddLoading && s.cardAdding,
         isRemoveLoading && s.cardRemoving,
-        !available && s.unavailable,
+        !isAvailable && s.unavailable,
       )}
     >
-      <div className={clsx(s.imgWrap, !available && s.unavailable)}>
+      <div className={clsx(s.imgWrap, !isAvailable && s.unavailable)}>
         {pictureUrl && !hasImageError ? (
           <img
             className={s.img}
@@ -61,7 +80,7 @@ export const CartItemCard = observer(({ item }: IProps) => {
       </div>
 
       <div className={s.info}>
-        <div className={clsx(s.header, !available && s.unavailable)}>
+        <div className={clsx(s.header, !isAvailable && s.unavailable)}>
           <h5 className={s.title}>
             <b>{name}</b>
           </h5>
@@ -69,11 +88,12 @@ export const CartItemCard = observer(({ item }: IProps) => {
         </div>
 
         <div className={s.controlsContainer}>
-          {!available ? (
+          {statusText && (
             <p className={s.unavailableLabel}>
-              <b>Нет в наличии</b>
+              <b>{statusText}</b>
             </p>
-          ) : (
+          )}
+          {canAdjustQuantity ? (
             <>
               <CounterBtns
                 quantity={quantity}
@@ -86,12 +106,14 @@ export const CartItemCard = observer(({ item }: IProps) => {
                 className={s.counter}
               />
 
-              {price != null && (
+              {priceMinor !== undefined && (
                 <b className={clsx(s.price, isCountChanged && s.updatingText)}>
-                  {formatPrice(price, quantity)}
+                  {formatPriceMinor(priceMinor * quantity)}
                 </b>
               )}
             </>
+          ) : (
+            <span aria-label={`Количество: ${quantity}`}>×{quantity}</span>
           )}
 
           <Button
