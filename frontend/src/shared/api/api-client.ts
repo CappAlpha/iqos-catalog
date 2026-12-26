@@ -9,9 +9,22 @@ type TApiPath =
   | "/api/catalog"
   | "/api/orders";
 
+const fetchApiResponse: typeof fetch = async (input, init) => {
+  const response = await fetch(input, init);
+  if (response.status !== 204 || response.body === null) return response;
+
+  // Firefox can expose an empty stream for a 204, which Axios cannot wrap in a new 204 Response.
+  return new Response(null, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+};
+
 const createClient = (withCredentials: boolean) =>
   axios.create({
     adapter: "fetch",
+    env: { fetch: fetchApiResponse },
     fetchOptions: { redirect: "error", cache: "no-store" },
     timeout: 12_000,
     maxContentLength: 4 * 1024 * 1024,

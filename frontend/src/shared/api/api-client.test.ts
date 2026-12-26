@@ -76,6 +76,24 @@ it("оставляет в ошибке только разрешённый ко�
   );
 });
 
+it("подтверждает выход при пустом потоке в ответе 204", async () => {
+  const response = () => {
+    const empty = new Response(null, { status: 204 });
+    const body = new ReadableStream({
+      start(controller) {
+        controller.close();
+      },
+    });
+    Object.defineProperty(empty, "body", { value: body });
+    return empty;
+  };
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(response));
+  const client = new ApiClient("https://api.example.test");
+
+  await expect(client.webAuth("logout", {})).resolves.toBe("");
+  await expect(client.logoutAll("test-access")).resolves.toBe("");
+});
+
 it.each([200, 201])(
   "принимает ответ заказа %i и отправляет только Bearer и тело покупки",
   async (status) => {

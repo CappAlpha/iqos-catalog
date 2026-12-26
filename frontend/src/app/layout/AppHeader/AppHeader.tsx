@@ -85,7 +85,7 @@ export const AppHeader = observer(() => {
     },
     {
       to: user ? ROUTES.ACCOUNT : ROUTES.LOGIN,
-      text: user ? "Аккаунт" : "Вход",
+      text: user ? "" : "Вход",
       Icon: AccountIcon,
     },
   ];
