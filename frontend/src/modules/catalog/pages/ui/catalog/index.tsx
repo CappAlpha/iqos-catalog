@@ -7,8 +7,8 @@ import { catalogM } from "@/modules/catalog/features/model/catalogM";
 import { CatalogGrid } from "@/modules/catalog/features/ui/CatalogGrid";
 import { CatalogHeader } from "@/modules/catalog/features/ui/CatalogHeader";
 import { FiltersDesktop } from "@/modules/catalog/features/ui/FiltersDesktop";
-import { Pagination } from "@/modules/catalog/features/ui/Pagination";
 import { useViewport } from "@/shared/hooks/useViewport";
+import { Pagination } from "@/shared/ui/Pagination";
 
 import s from "./CatalogPage.module.scss";
 
@@ -45,6 +45,7 @@ const CatalogPage = observer(() => {
           page={safePage}
           totalPages={totalPages}
           onChange={handlePageChange}
+          label="Страницы каталога"
         />
       )}
     </main>

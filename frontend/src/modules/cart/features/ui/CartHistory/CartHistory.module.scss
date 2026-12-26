@@ -1,9 +1,27 @@
+.root,
+.private {
+  margin-top: 30px;
+}
+
+.root > p {
+  margin-bottom: 12px;
+}
+
+:global(html[data-auth-check]) .private {
+  visibility: hidden;
+}
+
 .title {
   margin-bottom: 20px;
 }
 
+.message,
 .list {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.message {
+  align-items: flex-start;
 }

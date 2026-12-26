@@ -39,6 +39,7 @@ export const AddCartButton = observer(
       isRemoveLoading,
       isCountChanged,
       canChangeQuantity,
+      canIncreaseQuantity,
     } = getItemState(variantId);
 
     let control: ReactNode;
@@ -69,6 +70,7 @@ export const AddCartButton = observer(
           onDecrease={() => setQuantity(variantId, itemInCart.quantity - 1)}
           onIncrease={() => setQuantity(variantId, itemInCart.quantity + 1)}
           disabled={!canChangeQuantity || isPending}
+          isIncreaseDisabled={!canIncreaseQuantity}
         />
       );
     } else {

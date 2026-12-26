@@ -30,6 +30,24 @@
 - Для сборки проекта: `pnpm build`. Результат находится в `frontend/dist/`.
 - **Готовую веб-версию (desktop, mobile) можно посмотреть по ссылке: `https://cappalpha.github.io/iqos-catalog/`**
 
+**Локальный HTTPS для входа на Windows**
+
+Вход и восстановление сессии используют защищённую cookie, поэтому API должен быть доступен по HTTPS с доверенным сертификатом.
+
+Если на машине уже подготовлена локальная конфигурация в `backend/data.local/`, выполните следующие шаги.
+
+1. Выполните команду из корня проекта в PowerShell 7 при первой настройке и после истечения срока сертификата.
+
+   ```powershell
+   .\backend\data.local\start-https.ps1 -SetupCertificate
+   ```
+
+   Windows добавит доверие к публичной части сертификата `IQOS Catalog localhost dev HTTPS` в профиле текущего пользователя. Сертификат выпускается на 30 дней для имени `localhost`. Закрытый ключ хранится в профиле Windows. Используйте этот сертификат только для локальной разработки на своей машине.
+
+2. Запустите `pnpm dev` и откройте [страницу входа](https://localhost:8443/iqos-catalog/login). Vite передаёт запросы `/api` локальному Fastify. Состояние API можно проверить по адресу [`/api/health`](https://localhost:8443/api/health).
+
+Каталог `backend/data.local/` исключён из Git. После свежего клона адрес `http://localhost:5173` в выводе Vite означает стандартный HTTP-режим. Для проверки входа на новой машине настройте [локальный HTTPS-прокси](docs/backend/07-delivery.md#проверка-локально) и [доверенный origin для Web-авторизации](docs/backend/04-4-auth-transport.md#конфигурация-сервера).
+
 **2. Сборка debug APK для Android**
 
 Понадобятся JDK 21 и Android SDK Platform 37.0. Используйте готовый Android-проект из каталога `frontend/android/`. APK поддерживает Android 8.0 (API 26) и новее.

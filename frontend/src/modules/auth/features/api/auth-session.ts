@@ -261,6 +261,16 @@ export class AuthSession {
     }
   }
 
+  withUserAccess<T>(
+    ownerId: string,
+    request: (token: string, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    return this.withAccess(({ user, token }, signal) => {
+      if (user.id !== ownerId) throw new ApiError("SESSION_CHANGED");
+      return request(token, signal);
+    });
+  }
+
   private async withAccess<T>(
     request: (access: IAccess, signal: AbortSignal) => Promise<T>,
   ): Promise<T> {

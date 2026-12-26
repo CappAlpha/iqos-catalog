@@ -1,1 +1,1 @@
-export * from "./CartHistory";
+export { CartHistory } from "./CartHistory";

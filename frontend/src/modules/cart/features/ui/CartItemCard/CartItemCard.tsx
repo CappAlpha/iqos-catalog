@@ -31,6 +31,7 @@ export const CartItemCard = observer(({ item }: IProps) => {
     getItemState,
     getItemAvailability,
     getItemPriceMinor,
+    changedVariantIds,
   } = cartM;
   const id = cartItemKey(item);
   const availability = getItemAvailability(item);
@@ -54,6 +55,7 @@ export const CartItemCard = observer(({ item }: IProps) => {
     isRemoveLoading,
     isCountChanged,
     canChangeQuantity,
+    canIncreaseQuantity,
   } = getItemState(id);
 
   return (
@@ -93,6 +95,11 @@ export const CartItemCard = observer(({ item }: IProps) => {
               <b>{statusText}</b>
             </p>
           )}
+          {isAvailable && changedVariantIds.has(id) && (
+            <span className={s.unavailableLabel}>
+              Цена или наличие обновились
+            </span>
+          )}
           {canAdjustQuantity ? (
             <>
               <CounterBtns
@@ -103,6 +110,7 @@ export const CartItemCard = observer(({ item }: IProps) => {
                 onDecrease={() => setQuantity(id, quantity - 1)}
                 onIncrease={() => setQuantity(id, quantity + 1)}
                 disabled={!canChangeQuantity}
+                isIncreaseDisabled={!canIncreaseQuantity}
                 className={s.counter}
               />
 

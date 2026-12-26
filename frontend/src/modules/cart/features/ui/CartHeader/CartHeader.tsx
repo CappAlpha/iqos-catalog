@@ -15,6 +15,7 @@ export const CartHeader = observer(() => {
     isCartTransitioningToEmpty,
     isClearing,
     isInitialized,
+    canModify,
     clearCart,
   } = cartM;
 
@@ -31,7 +32,7 @@ export const CartHeader = observer(() => {
           className={s.clearBtn}
           onClick={clearCart}
           loading={isClearing}
-          disabled={isEmpty}
+          disabled={isEmpty || !canModify}
         >
           Очистить корзину
         </Button>

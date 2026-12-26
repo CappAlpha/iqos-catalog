@@ -1,14 +1,20 @@
 import react from "@vitejs/plugin-react";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { visualizer } from "rollup-plugin-visualizer";
-import { defineConfig, type CSSOptions } from "vite";
+import {
+  defineConfig,
+  mergeConfig,
+  type CSSOptions,
+  type UserConfig,
+} from "vite";
 import svgr from "vite-plugin-svgr";
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(async ({ command, mode, isPreview }) => {
   const capacitorBuild = mode === "capacitor";
 
-  return {
+  const config: UserConfig = {
     base: capacitorBuild ? "./" : "/iqos-catalog/",
     envDir: path.resolve(import.meta.dirname, ".."),
     plugins: [
@@ -89,4 +95,21 @@ export default defineConfig(({ mode }) => {
       },
     },
   };
+
+  if (command === "serve" && !isPreview && mode === "development") {
+    const localConfig = new URL(
+      "../backend/data.local/local-https.mjs",
+      import.meta.url,
+    );
+    if (existsSync(localConfig)) {
+      const { createLocalViteConfig } = (await import(
+        /* @vite-ignore */ localConfig.href
+      )) as {
+        createLocalViteConfig: () => Promise<UserConfig>;
+      };
+      return mergeConfig(config, await createLocalViteConfig());
+    }
+  }
+
+  return config;
 });

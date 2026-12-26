@@ -50,6 +50,3 @@ export type TCatalogResult = {
   catalogVersion: string;
   fetchedAt: number;
 };
-
-export type TPaginationItem =
-  { type: "page"; value: number } | { type: "dots"; side: "left" | "right" };

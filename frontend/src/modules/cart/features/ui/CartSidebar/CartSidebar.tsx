@@ -1,7 +1,9 @@
 import clsx from "clsx";
 import { observer } from "mobx-react-lite";
 
+import { authFormRoute, useAuth } from "@/modules/auth";
 import { catalogQuery } from "@/modules/catalog";
+import { ROUTES } from "@/shared/config/routes";
 import { formatPriceMinor } from "@/shared/lib/formatPrice";
 import { pluralize } from "@/shared/lib/pluralize";
 import { Button } from "@/shared/ui/Button";
@@ -11,26 +13,31 @@ import { cartM } from "../../model/cartM";
 import s from "./CartSidebar.module.scss";
 
 export const CartSidebar = observer(() => {
+  const auth = useAuth();
   const {
     totalPriceMinor,
     uniqueItemsCount,
     totalItems,
-    checkout,
     isCartUpdating,
     isCheckingAvailability,
-    hasAvailableItems,
     isReserveCatalog,
     catalogSource,
-    catalogCanCheckout,
     refreshAvailability,
+    needsCatalogCheck,
+    checkoutLimitMessage,
   } = cartM;
 
   const { isFetching, isError } = catalogQuery;
   const priceText = formatPriceMinor(totalPriceMinor);
   const pluralizeItems = pluralize("товар", "товара", "товаров");
-  const canCheckout =
-    hasAvailableItems && catalogCanCheckout && !isError && !isFetching;
-  const showRetry = isReserveCatalog || isError;
+  const isPending = cartM.pendingAttempt !== null;
+  const canSignIn =
+    auth.view.status === "guest" ||
+    auth.view.status === "expired" ||
+    auth.view.status === "blocked";
+  const showRetry =
+    !isPending && (isReserveCatalog || isError || needsCatalogCheck);
+  const canCheckout = cartM.canCheckout && !isError && !isFetching;
 
   return (
     <aside className={s.sidebar}>
@@ -70,7 +77,41 @@ export const CartSidebar = observer(() => {
         {isReserveCatalog && (
           <p>Оформление недоступно при резервном каталоге.</p>
         )}
-        {showRetry ? (
+        {checkoutLimitMessage && <p>{checkoutLimitMessage}</p>}
+        {isPending ? (
+          <div role="status">
+            {cartM.isCheckoutDenied ? (
+              <p>У аккаунта нет права на оформление заказов.</p>
+            ) : (
+              <>
+                <p>
+                  {cartM.needsCheckoutSync
+                    ? "Повторите сохранение корзины."
+                    : "Результат сохранённой покупки можно уточнить повторным запросом."}
+                </p>
+                <Button
+                  className={s.checkoutBtn}
+                  onClick={cartM.checkout}
+                  disabled={!cartM.canResumeCheckout}
+                  loading={cartM.isWorking}
+                >
+                  {cartM.needsCheckoutSync
+                    ? "Сохранить корзину"
+                    : "Повторить попытку покупки"}
+                </Button>
+              </>
+            )}
+          </div>
+        ) : cartM.isCheckoutDenied ? (
+          <p role="status">У аккаунта нет права на оформление заказов.</p>
+        ) : canSignIn ? (
+          <Button
+            className={s.checkoutBtn}
+            to={authFormRoute(ROUTES.LOGIN, ROUTES.CART)}
+          >
+            Войти для оформления
+          </Button>
+        ) : showRetry ? (
           <Button
             className={s.checkoutBtn}
             onClick={refreshAvailability}
@@ -81,9 +122,9 @@ export const CartSidebar = observer(() => {
         ) : (
           <Button
             className={s.checkoutBtn}
-            onClick={checkout}
+            onClick={cartM.checkout}
             disabled={!canCheckout}
-            loading={isFetching || isCheckingAvailability}
+            loading={isFetching || isCheckingAvailability || cartM.isWorking}
           >
             Оформить заказ
           </Button>

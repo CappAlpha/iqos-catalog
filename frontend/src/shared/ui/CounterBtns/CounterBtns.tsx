@@ -12,6 +12,7 @@ interface ICounterBtnsProps {
   onDecrease: () => void;
   onIncrease: () => void;
   disabled?: boolean;
+  isIncreaseDisabled?: boolean;
   className?: string;
 }
 
@@ -23,6 +24,7 @@ export const CounterBtns = ({
   onDecrease,
   onIncrease,
   disabled = false,
+  isIncreaseDisabled = false,
   className,
 }: ICounterBtnsProps) => {
   const quantityClassName = clsx(
@@ -49,7 +51,7 @@ export const CounterBtns = ({
         className={s.counterBtn}
         noPadding
         onClick={onIncrease}
-        disabled={disabled}
+        disabled={disabled || isIncreaseDisabled}
         loading={isIncLoading}
       >
         &#43;

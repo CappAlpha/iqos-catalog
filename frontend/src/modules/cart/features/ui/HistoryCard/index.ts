@@ -1,1 +1,1 @@
-export * from "./HistoryCard";
+export { HistoryCard } from "./HistoryCard";

@@ -4,7 +4,9 @@ import { observer } from "mobx-react-lite";
 import { ROUTES } from "@/shared/config/routes";
 import { Button } from "@/shared/ui/Button";
 
+import { cartItemKey } from "../../lib/cart-catalog.util";
 import { cartM } from "../../model/cartM";
+import { MAX_ORDER_ITEM_QUANTITY } from "../../model/constants";
 import { CartList } from "../CartList";
 import { CartSidebar } from "../CartSidebar";
 
@@ -17,6 +19,9 @@ export const CartBlock = observer(() => {
     isInitialized,
     storageError,
     loadStore,
+    guestTransfer,
+    canModify,
+    pendingAttempt,
   } = cartM;
 
   if (storageError) {
@@ -39,7 +44,53 @@ export const CartBlock = observer(() => {
 
   return (
     <>
-      {isEmpty && !isCartTransitioningToEmpty ? (
+      {guestTransfer && (
+        <section className={s.emptyState} aria-label="Перенос гостевой корзины">
+          <h2>Товары из гостевой корзины</h2>
+          <p>Перенести товары в корзину вашего аккаунта?</p>
+          {guestTransfer.overlaps.length > 0 && (
+            <p>
+              Количество после объединения:{" "}
+              {guestTransfer.overlaps
+                .map((item) => `${item.product.name} — ${item.quantity} шт.`)
+                .join(", ")}
+              .
+            </p>
+          )}
+          {guestTransfer.exceedsLimit && (
+            <p>
+              Уменьшите количество товаров в корзинах. Лимит на одну позицию —{" "}
+              {MAX_ORDER_ITEM_QUANTITY} шт.
+            </p>
+          )}
+          {guestTransfer.overlaps.length === 0 && (
+            <ul className={s.guestItems}>
+              {cartM.guestItems.map((item) => (
+                <li key={cartItemKey(item)}>
+                  {item.product.name} × {item.quantity}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className={s.transferActions}>
+            <Button
+              onClick={cartM.transferGuestItems}
+              disabled={!canModify || guestTransfer.exceedsLimit}
+              loading={cartM.isWorking}
+            >
+              Перенести товары
+            </Button>
+            <Button
+              color="outline"
+              onClick={cartM.dismissGuestTransfer}
+              disabled={cartM.isWorking}
+            >
+              Оставить в гостевой корзине
+            </Button>
+          </div>
+        </section>
+      )}
+      {isEmpty && !isCartTransitioningToEmpty && !pendingAttempt ? (
         <div className={s.emptyState}>
           <h2>Ваша корзина пуста</h2>
           <p>Добавьте товары из каталога, чтобы оформить заказ.</p>

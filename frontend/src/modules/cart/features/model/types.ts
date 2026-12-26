@@ -16,9 +16,52 @@ export type TCartItem = {
   quantity: number;
 };
 
-export type TOrder = {
-  id: string;
+export type TOrder = TOrderReceipt & {
   date: string;
-  items: { product: { id: string; name: string }; quantity: number }[];
-  totalPrice: number;
+  currencyId: "RUB";
+  items: {
+    productId: string;
+    variantId: string;
+    name: string;
+    pictureUrl: string | null;
+    unitPriceMinor: number;
+    quantity: number;
+  }[];
+};
+
+export type TOrdersPage = {
+  items: TOrder[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+};
+
+export type TOrderRequest = {
+  requestId: string;
+  catalogVersion: string;
+  items: { variantId: string; quantity: number }[];
+};
+
+export type TOrderReceipt = {
+  id: string;
+  totalPriceMinor: number;
+};
+
+export type TWithUserAccess = <T>(
+  ownerId: string,
+  request: (token: string, signal: AbortSignal) => Promise<T>,
+) => Promise<T>;
+
+export type TOrderAttempt = {
+  origin: string;
+  ownerId: string;
+  request: TOrderRequest;
+};
+
+export type TCartState = {
+  items: TCartItem[];
+  attempt: TOrderAttempt | null;
 };

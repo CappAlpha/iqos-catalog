@@ -1,9 +1,10 @@
-import type { TCartItem, TOrder } from "../model/types";
+import { MAX_ORDER_ITEMS, MAX_ORDER_ITEM_QUANTITY } from "../model/constants";
+import type { TCartItem, TOrderAttempt, TOrderRequest } from "../model/types";
 
 export const CART_STORAGE_VERSION = 1;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isText = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
@@ -14,7 +15,7 @@ const optionalText = (value: unknown): string | null =>
 const isQuantity = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
-function readCartItem(value: unknown, isLegacy: boolean): TCartItem {
+export function readCartItem(value: unknown, isLegacy: boolean): TCartItem {
   if (
     !isRecord(value) ||
     !isRecord(value.product) ||
@@ -70,10 +71,8 @@ function readCartItem(value: unknown, isLegacy: boolean): TCartItem {
   throw new Error("Неизвестный идентификатор позиции корзины");
 }
 
-export function readCartItems(stored: string | null): TCartItem[] {
-  if (stored === null) return [];
-
-  const value: unknown = JSON.parse(stored);
+export function readLegacyCart(value: unknown): TCartItem[] {
+  if (value === null) return [];
   if (Array.isArray(value))
     return value.map((item) => readCartItem(item, true));
 
@@ -88,32 +87,49 @@ export function readCartItems(stored: string | null): TCartItem[] {
   throw new Error("Неизвестный формат корзины");
 }
 
-export const writeCartItems = (items: TCartItem[]): string =>
-  JSON.stringify({ version: CART_STORAGE_VERSION, items });
+export function readOrderAttempt(
+  value: unknown,
+  origin: string | null,
+  ownerId: string | null,
+): TOrderAttempt | null {
+  if (value === null) return null;
+  if (
+    !origin ||
+    !ownerId ||
+    !isRecord(value) ||
+    value.origin !== origin ||
+    value.ownerId !== ownerId ||
+    !isRecord(value.request)
+  )
+    throw new Error("Некорректный владелец попытки оформления");
 
-const isOrderItem = (value: unknown): value is TOrder["items"][number] =>
-  isRecord(value) &&
-  isRecord(value.product) &&
-  isText(value.product.id) &&
-  isText(value.product.name) &&
-  isQuantity(value.quantity);
+  const { requestId, catalogVersion, items } = value.request;
+  if (
+    typeof requestId !== "string" ||
+    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(requestId) ||
+    !isText(catalogVersion) ||
+    !Array.isArray(items) ||
+    items.length === 0 ||
+    items.length > MAX_ORDER_ITEMS
+  )
+    throw new Error("Некорректная попытка оформления");
 
-const isOrder = (value: unknown): value is TOrder =>
-  isRecord(value) &&
-  typeof value.id === "string" &&
-  typeof value.date === "string" &&
-  Array.isArray(value.items) &&
-  value.items.every(isOrderItem) &&
-  typeof value.totalPrice === "number" &&
-  Number.isFinite(value.totalPrice);
-
-export function readLocalOrders(stored: string | null): TOrder[] {
-  if (stored === null) return [];
-
-  const value: unknown = JSON.parse(stored);
-  if (!Array.isArray(value) || !value.every(isOrder)) {
-    throw new Error("Некорректная история заказов");
+  const lines = items.map((item: unknown): TOrderRequest["items"][number] => {
+    if (
+      !isRecord(item) ||
+      !isText(item.variantId) ||
+      !isQuantity(item.quantity) ||
+      item.quantity > MAX_ORDER_ITEM_QUANTITY
+    )
+      throw new Error("Некорректная позиция заказа");
+    return { variantId: item.variantId, quantity: item.quantity };
+  });
+  if (new Set(lines.map(({ variantId }) => variantId)).size !== lines.length) {
+    throw new Error("Повторяющиеся позиции заказа");
   }
-
-  return value;
+  return {
+    origin,
+    ownerId,
+    request: { requestId, catalogVersion, items: lines },
+  };
 }

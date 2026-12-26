@@ -75,3 +75,30 @@ it("оставляет в ошибке только разрешённый ко�
     /private-|config|request|response/u,
   );
 });
+
+it.each([200, 201])(
+  "принимает ответ заказа %i и отправляет только Bearer и тело покупки",
+  async (status) => {
+    const fetch = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValue(new Response('{"id":"order"}', { status }));
+    vi.stubGlobal("fetch", fetch);
+    const client = new ApiClient("https://api.example.test");
+    const body = {
+      requestId: "attempt",
+      catalogVersion: "catalog",
+      items: [{ variantId: "variant", quantity: 2 }],
+    };
+
+    await expect(
+      client.createOrder("test-access", body, new AbortController().signal),
+    ).resolves.toEqual({ id: "order" });
+
+    const [[request]] = fetch.mock.calls;
+    expect(request.url).toBe("https://api.example.test/api/orders");
+    expect(request.method).toBe("POST");
+    expect(request.headers.get("authorization")).toBe("Bearer test-access");
+    expect(request.credentials).toBe("omit");
+    await expect(request.json()).resolves.toEqual(body);
+  },
+);

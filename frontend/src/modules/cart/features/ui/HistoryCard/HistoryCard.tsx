@@ -1,19 +1,19 @@
 import clsx from "clsx";
 import { useState } from "react";
 
-import { formatPrice } from "@/shared/lib/formatPrice";
+import { formatPriceMinor } from "@/shared/lib/formatPrice";
 import { Button } from "@/shared/ui/Button";
 
 import type { TOrder } from "../../model/types";
 
 import s from "./HistoryCard.module.scss";
 
-interface IProps {
+interface IHistoryCardProps {
   order: TOrder;
   isNew?: boolean;
 }
 
-export const HistoryCard = ({ order, isNew = false }: IProps) => {
+export const HistoryCard = ({ order, isNew = false }: IHistoryCardProps) => {
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -31,7 +31,7 @@ export const HistoryCard = ({ order, isNew = false }: IProps) => {
         <div className={s.total}>
           <p>
             <b>
-              Сумма: <span>{formatPrice(order.totalPrice)}</span>
+              Сумма: <span>{formatPriceMinor(order.totalPriceMinor)}</span>
             </b>
           </p>
         </div>
@@ -46,8 +46,8 @@ export const HistoryCard = ({ order, isNew = false }: IProps) => {
 
       <div className={clsx(s.itemsWrapper, expanded && s.itemsWrapperOpen)}>
         <div className={s.items}>
-          {order.items.map(({ product: { name, id }, quantity }) => (
-            <div key={id} className={s.item}>
+          {order.items.map(({ variantId, name, quantity }) => (
+            <div key={variantId} className={s.item}>
               <span>{name}</span>
               <span className={s.line} />
               <span>x{quantity}</span>

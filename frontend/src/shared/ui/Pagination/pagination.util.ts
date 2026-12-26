@@ -1,4 +1,5 @@
-import type { TPaginationItem } from "../model/types";
+type TPaginationItem =
+  { type: "page"; value: number } | { type: "dots"; side: "left" | "right" };
 
 const range = (start: number, end: number) => {
   const length = end - start + 1;

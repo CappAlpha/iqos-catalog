@@ -5,6 +5,7 @@ import {
   observableRef,
   reaction,
   runInAction,
+  toJS,
 } from "mobx";
 
 import {
@@ -12,21 +13,33 @@ import {
   type TCatalogResult,
   type TProduct,
 } from "@/modules/catalog";
+import { safeApiError, type ApiError } from "@/shared/api";
+import { API_ORIGIN } from "@/shared/config/env";
+import { formatPriceMinor } from "@/shared/lib/formatPrice";
 import { showToast } from "@/shared/lib/showToast";
 
+import type { TCreateOrder } from "../api/createOrder";
 import {
   cartItemKey,
   matchCartProduct,
   toCartProduct,
 } from "../lib/cart-catalog.util";
 import {
-  readCartItems,
-  readLocalOrders,
-  writeCartItems,
-} from "../lib/cartValidation";
-import { storage } from "../lib/getStorage";
-import { CART_STORAGE_KEY, ORDERS_STORAGE_KEY } from "./constants";
-import type { TCartItem, TOrder } from "./types";
+  CartStorage,
+  isSameCartItems,
+  isSameCartState,
+} from "../lib/cart-storage";
+import {
+  CART_STORAGE_KEY,
+  MAX_ORDER_ITEMS,
+  MAX_ORDER_ITEM_QUANTITY,
+} from "./constants";
+import type {
+  TCartItem,
+  TCartState,
+  TOrderAttempt,
+  TOrderReceipt,
+} from "./types";
 
 type TGlobalActionType = "checkout" | "clear";
 type TCartActionType = "add" | "inc" | "dec" | "remove";
@@ -36,9 +49,35 @@ type TItemAvailability =
 const CART_TRANSITION_MS = 400;
 const UNDO_TRANSITION_MS = 600;
 
+type TCartScope = {
+  ownerId: string | null;
+  send: TCreateOrder | null;
+  controller: AbortController;
+  stored: TCartState | null;
+  editVersion: number;
+};
+
+const createScope = (
+  ownerId: string | null,
+  send: TCreateOrder | null,
+): TCartScope => ({
+  ownerId,
+  send,
+  controller: new AbortController(),
+  stored: null,
+  editVersion: 0,
+});
+
+type TResolvedCheckout = {
+  attempt: TOrderAttempt;
+  outcome: TOrderReceipt | ApiError;
+};
+
 export class CartM {
   displayedItems: TCartItem[] = [];
-  orderHistory: TOrder[] = [];
+  guestItems: TCartItem[] = [];
+  ownerId: string | null = null;
+  pendingAttempt: TOrderAttempt | null = null;
   isInitialized = false;
   isLoadingStorage = false;
   storageError: string | null = null;
@@ -46,22 +85,30 @@ export class CartM {
   catalogCanCheckout = false;
   confirmedProducts: ReadonlyMap<string, TProduct> | null = null;
   isCheckingAvailability = false;
+  needsCatalogCheck = false;
+  isWorking = false;
+  isCheckoutDenied = false;
+  needsCheckoutSync = false;
+  hasDismissedGuestTransfer = false;
   recentOrderId: string | null = null;
+  changedVariantIds: ReadonlySet<string> = new Set();
 
   activeTransitions = new Map<string, TCartActionType>();
   globalAction: TGlobalActionType | null = null;
 
   #globalTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #itemTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  #recentOrderTimer: ReturnType<typeof setTimeout> | null = null;
   #storageWriteQueue: Promise<void> = Promise.resolve();
+  #needsStorageReconcile = false;
   #undoGeneration = 0;
-  #hasLoadedLocalOrders = false;
-  #loadingLocalOrders: Promise<boolean> | undefined;
+  #scope = createScope(null, null);
+  #checkoutResult: TResolvedCheckout | null = null;
   readonly #refreshCatalog: typeof refreshCatalog;
+  readonly #storage: CartStorage;
 
-  constructor(refresh: typeof refreshCatalog) {
+  constructor(refresh: typeof refreshCatalog, cartStorage: CartStorage) {
     this.#refreshCatalog = refresh;
+    this.#storage = cartStorage;
 
     makeAutoObservable(
       this,
@@ -73,21 +120,62 @@ export class CartM {
     );
 
     reaction(
-      () => (this.isInitialized ? writeCartItems(this.items) : null),
+      () => (this.canModify ? JSON.stringify(this.items) : null),
       (value) => {
-        if (value !== null) this.persist(CART_STORAGE_KEY, value);
+        if (value !== null)
+          this.persistItems(this.items.map((item) => toJS(item)));
+      },
+    );
+    reaction(
+      () => this.isInitialized && !this.isCartBusy,
+      (canReconcile) => {
+        if (canReconcile && this.#needsStorageReconcile) {
+          void this.onStorageChange({ key: CART_STORAGE_KEY });
+        }
       },
     );
   }
 
-  private readonly persist = (key: string, value: string) => {
+  private persistItems(items: TCartItem[]) {
+    const scope = this.#scope;
+    const version = scope.editVersion;
     this.#storageWriteQueue = this.#storageWriteQueue
-      .catch(() => {})
-      .then(() => storage.set(key, value))
-      .catch((error: unknown) => {
-        console.error(`Ошибка сохранения данных (${key})`, error);
+      .then(async () => {
+        const previous = scope.stored;
+        const cart = { items, attempt: null };
+        if (
+          !previous ||
+          version !== scope.editVersion ||
+          isSameCartState(previous, cart)
+        )
+          return;
+
+        const snapshot = await this.#storage.access(scope.ownerId, (latest) =>
+          isSameCartState(previous, latest.cart) ? { ...latest, cart } : null,
+        );
+        if (snapshot.cart === cart) {
+          scope.stored = cart;
+        } else {
+          scope.editVersion += 1;
+          if (scope === this.#scope) {
+            runInAction(() => this.applySnapshot(snapshot));
+            showToast({
+              title: "Корзина обновилась в другой вкладке",
+              type: "warning",
+            });
+          }
+        }
+      })
+      .catch(() => {
+        if (scope === this.#scope)
+          showToast({
+            title: "Не удалось сохранить корзину",
+            type: "error",
+            description:
+              "Изменения могут потеряться после закрытия приложения.",
+          });
       });
-  };
+  }
 
   private runGlobalTransition(
     action: TGlobalActionType,
@@ -149,59 +237,124 @@ export class CartM {
     );
   }
 
+  setOwner = (ownerId: string | null, send: TCreateOrder | null) => {
+    if (ownerId === this.ownerId) return;
+
+    this.#scope.controller.abort();
+    this.#scope = createScope(ownerId, send);
+    this.#needsStorageReconcile = false;
+    this.#checkoutResult = null;
+    this.resetTransitions();
+    this.ownerId = ownerId;
+    this.displayedItems = [];
+    this.guestItems = [];
+    this.pendingAttempt = null;
+    this.recentOrderId = null;
+    this.changedVariantIds = new Set();
+    this.isInitialized = false;
+    this.isLoadingStorage = false;
+    this.isCheckingAvailability = false;
+    this.isWorking = false;
+    this.isCheckoutDenied = false;
+    this.needsCheckoutSync = false;
+    this.hasDismissedGuestTransfer = false;
+    this.needsCatalogCheck = ownerId !== null;
+    void this.loadStore();
+  };
+
+  private resetTransitions() {
+    if (this.#globalTimer) clearTimeout(this.#globalTimer);
+    this.#globalTimer = null;
+    this.globalAction = null;
+    for (const timer of this.#itemTimers.values()) clearTimeout(timer);
+    this.#itemTimers.clear();
+    this.activeTransitions.clear();
+    this.#undoGeneration += 1;
+  }
+
+  private applySnapshot({
+    cart,
+    guest,
+  }: Awaited<ReturnType<CartStorage["access"]>>) {
+    this.#scope.stored = cart;
+    this.resetTransitions();
+    if (
+      this.#checkoutResult &&
+      this.#checkoutResult.attempt.request.requestId !==
+        cart.attempt?.request.requestId
+    ) {
+      this.#checkoutResult = null;
+      this.needsCheckoutSync = false;
+    }
+    this.pendingAttempt = cart.attempt;
+    this.displayedItems = cart.items;
+    this.guestItems = this.ownerId ? guest : [];
+    this.syncItemsWithCatalog();
+  }
+
   loadStore = async () => {
     if (this.isInitialized || this.isLoadingStorage) return;
 
+    const scope = this.#scope;
     this.isLoadingStorage = true;
     this.storageError = null;
 
     try {
-      const { value } = await storage.get(CART_STORAGE_KEY);
-      const items = readCartItems(value);
+      await this.#storageWriteQueue;
+      const snapshot = await this.#storage.access(scope.ownerId);
+      if (scope !== this.#scope) return;
 
       runInAction(() => {
-        this.displayedItems = items;
-        this.syncItemsWithCatalog();
+        this.applySnapshot(snapshot);
         this.isInitialized = true;
       });
 
-      void this.loadLocalHistory();
-      if (this.confirmedProducts) this.notifyUnavailableItems();
-    } catch (e) {
-      console.error("Ошибка загрузки хранилища", e);
-      runInAction(() => {
-        this.storageError = "Не удалось загрузить корзину. Повторите попытку.";
-      });
+      if (scope.ownerId && !this.pendingAttempt) {
+        await this.refreshAvailability();
+      } else if (this.confirmedProducts) {
+        runInAction(() => this.notifyUnavailableItems());
+      }
+    } catch {
+      if (scope === this.#scope)
+        runInAction(() => {
+          this.storageError =
+            "Не удалось загрузить корзину. Повторите попытку.";
+        });
     } finally {
-      runInAction(() => {
-        this.isLoadingStorage = false;
-      });
+      if (scope === this.#scope)
+        runInAction(() => {
+          this.isLoadingStorage = false;
+        });
     }
   };
 
-  private loadLocalHistory(): Promise<boolean> {
-    if (this.#hasLoadedLocalOrders) return Promise.resolve(true);
+  onStorageChange = async ({ key }: Pick<StorageEvent, "key">) => {
+    if (key !== null && key !== CART_STORAGE_KEY) return;
+    const scope = this.#scope;
+    this.#needsStorageReconcile = true;
+    if (!this.isInitialized || this.isCartBusy) return;
+    try {
+      await this.#storageWriteQueue;
+      const snapshot = await this.#storage.access(scope.ownerId);
+      if (scope !== this.#scope || this.isCartBusy) return;
 
-    this.#loadingLocalOrders ??= storage
-      .get(ORDERS_STORAGE_KEY)
-      .then(({ value }) => {
-        const orders = readLocalOrders(value);
-        runInAction(() => {
-          this.orderHistory = orders;
-          this.#hasLoadedLocalOrders = true;
-        });
-        return true;
-      })
-      .catch((error: unknown) => {
-        console.error("Ошибка загрузки истории заказов", error);
-        return false;
-      })
-      .finally(() => {
-        this.#loadingLocalOrders = undefined;
+      this.#needsStorageReconcile = false;
+      runInAction(() => {
+        if (scope.stored && !isSameCartState(scope.stored, snapshot.cart)) {
+          scope.editVersion += 1;
+          this.applySnapshot(snapshot);
+        } else if (scope.ownerId) {
+          this.guestItems = snapshot.guest;
+        }
       });
-
-    return this.#loadingLocalOrders;
-  }
+    } catch {
+      if (scope === this.#scope)
+        showToast({
+          title: "Не удалось обновить корзину из хранилища",
+          type: "error",
+        });
+    }
+  };
 
   syncCatalogAndNotify = (catalog: TCatalogResult) => {
     this.catalogSource = catalog.source;
@@ -233,13 +386,28 @@ export class CartM {
     });
   };
 
-  refreshAvailability = async () => {
+  refreshAvailability = () => {
     if (this.isCartBusy) return false;
+    return this.checkCatalog(this.#scope);
+  };
+
+  private async checkCatalog(scope: TCartScope) {
     this.isCheckingAvailability = true;
+    const before = new Map(
+      this.availableItems.map((item) => [
+        cartItemKey(item),
+        this.getItemPriceMinor(item),
+      ]),
+    );
 
     try {
       const catalog = await this.#refreshCatalog();
-      if (catalog.canCheckout) return true;
+      if (scope !== this.#scope) return false;
+      const hasChanges = runInAction(() => {
+        this.needsCatalogCheck = !catalog.canCheckout;
+        return catalog.canCheckout && this.markCatalogChanges(before);
+      });
+      if (catalog.canCheckout) return { catalog, hasChanges };
 
       showToast({
         title: "Не удалось проверить наличие товаров",
@@ -250,8 +418,11 @@ export class CartM {
             : "Оформление временно недоступно.",
       });
       return false;
-    } catch (error: unknown) {
-      console.error("Ошибка проверки доступности товаров", error);
+    } catch {
+      if (scope !== this.#scope) return false;
+      runInAction(() => {
+        this.needsCatalogCheck = true;
+      });
       showToast({
         title: "Не удалось проверить наличие товаров",
         type: "error",
@@ -259,27 +430,17 @@ export class CartM {
       });
       return false;
     } finally {
-      runInAction(() => {
-        this.isCheckingAvailability = false;
-      });
+      if (scope === this.#scope)
+        runInAction(() => {
+          this.isCheckingAvailability = false;
+        });
     }
-  };
+  }
 
   private syncItemsWithCatalog = () => {
     if (!this.confirmedProducts) return;
 
-    const itemsByKey = new Map<string, TCartItem>();
-    for (const item of this.items) {
-      const updated = this.syncItemWithCatalog(item);
-      const key = cartItemKey(updated);
-      const existing = itemsByKey.get(key);
-      if (existing) {
-        existing.quantity += updated.quantity;
-      } else {
-        itemsByKey.set(key, updated);
-      }
-    }
-
+    const itemsByKey = this.combineItems(this.items);
     const items = Array.from(itemsByKey.values());
     const removing = this.displayedItems.filter((item) =>
       this.isRemoving(item),
@@ -295,6 +456,18 @@ export class CartM {
     }
     this.displayedItems = items;
   };
+
+  private combineItems(items: TCartItem[]) {
+    const itemsByKey = new Map<string, TCartItem>();
+    for (const item of items) {
+      const updated = this.syncItemWithCatalog(item);
+      const key = cartItemKey(updated);
+      const existing = itemsByKey.get(key);
+      if (existing) existing.quantity += updated.quantity;
+      else itemsByKey.set(key, updated);
+    }
+    return itemsByKey;
+  }
 
   private syncItemWithCatalog({ product, quantity }: TCartItem): TCartItem {
     const match =
@@ -334,6 +507,8 @@ export class CartM {
       isRemoveLoading: action === "remove",
       isCountChanged: action === "inc" || action === "dec",
       canChangeQuantity: this.canModify && action === undefined,
+      canIncreaseQuantity:
+        (this.getCartItem(productId)?.quantity ?? 0) < MAX_ORDER_ITEM_QUANTITY,
     };
   };
 
@@ -342,11 +517,15 @@ export class CartM {
   }
 
   private get isCartBusy() {
-    return this.isCheckingAvailability || this.globalAction !== null;
+    return (
+      this.isCheckingAvailability ||
+      this.isWorking ||
+      this.globalAction !== null
+    );
   }
 
   get canModify() {
-    return this.isInitialized && !this.isCartBusy;
+    return this.isInitialized && !this.isCartBusy && !this.pendingAttempt;
   }
 
   get isClearing() {
@@ -396,6 +575,111 @@ export class CartM {
   get hasAvailableItems() {
     return this.availableItems.length > 0;
   }
+
+  get checkoutLimitMessage(): string | null {
+    if (this.availableItems.length > MAX_ORDER_ITEMS) {
+      return `В одном заказе может быть не больше ${MAX_ORDER_ITEMS} позиций.`;
+    }
+    if (
+      this.availableItems.some(
+        ({ quantity }) => quantity > MAX_ORDER_ITEM_QUANTITY,
+      )
+    ) {
+      return `Уменьшите количество до ${MAX_ORDER_ITEM_QUANTITY} единиц на позицию.`;
+    }
+    return null;
+  }
+
+  get canCheckout() {
+    return (
+      this.ownerId !== null &&
+      this.canModify &&
+      !this.isCheckoutDenied &&
+      !this.needsCatalogCheck &&
+      this.catalogCanCheckout &&
+      this.hasAvailableItems &&
+      this.checkoutLimitMessage === null
+    );
+  }
+
+  get canResumeCheckout() {
+    return (
+      this.isInitialized &&
+      !this.isCartBusy &&
+      !this.isCheckoutDenied &&
+      this.pendingAttempt !== null
+    );
+  }
+
+  get guestTransfer() {
+    if (
+      !this.ownerId ||
+      !this.guestItems.length ||
+      this.hasDismissedGuestTransfer ||
+      this.pendingAttempt
+    )
+      return null;
+
+    const personal = this.combineItems(this.items);
+    const merged = this.combineItems([...this.items, ...this.guestItems]);
+    const overlaps = [...merged.entries()]
+      .filter(
+        ([key, item]) =>
+          personal.has(key) && item.quantity !== personal.get(key)?.quantity,
+      )
+      .map(([, item]) => item);
+    const exceedsLimit = [...merged.values()].some(
+      ({ quantity }) => quantity > MAX_ORDER_ITEM_QUANTITY,
+    );
+
+    return { items: [...merged.values()], overlaps, exceedsLimit };
+  }
+
+  dismissGuestTransfer = () => {
+    this.hasDismissedGuestTransfer = true;
+  };
+
+  transferGuestItems = async () => {
+    const scope = this.#scope;
+    const transfer = this.guestTransfer;
+    if (!this.canModify || !transfer || transfer.exceedsLimit) return;
+    const guest = toJS(this.guestItems);
+    const items = toJS(transfer.items);
+    this.isWorking = true;
+    try {
+      await this.#storageWriteQueue;
+      const cart = { items, attempt: null };
+      const snapshot = await this.#storage.access(scope.ownerId, (latest) =>
+        scope === this.#scope &&
+        scope.stored &&
+        isSameCartState(scope.stored, latest.cart) &&
+        isSameCartItems(latest.guest, guest)
+          ? { cart, guest: [] }
+          : null,
+      );
+      if (scope !== this.#scope) return;
+      runInAction(() => this.applySnapshot(snapshot));
+      showToast(
+        snapshot.cart === cart
+          ? { title: "Товары перенесены в вашу корзину", type: "success" }
+          : {
+              title: "Корзина изменилась. Проверьте состав переноса.",
+              type: "warning",
+            },
+      );
+    } catch {
+      if (scope === this.#scope)
+        showToast({
+          title: "Не удалось сохранить перенос товаров",
+          type: "error",
+        });
+    } finally {
+      if (scope === this.#scope)
+        runInAction(() => {
+          this.isWorking = false;
+        });
+    }
+  };
 
   addToCart = (product: TProduct) => {
     if (!this.canModify || !product.available) return;
@@ -472,6 +756,7 @@ export class CartM {
 
   private changeQuantity(key: string, item: TCartItem, quantity: number) {
     if (!Number.isSafeInteger(quantity) || quantity === item.quantity) return;
+    if (quantity > MAX_ORDER_ITEM_QUANTITY && quantity > item.quantity) return;
     const action = quantity > item.quantity ? "inc" : "dec";
     this.startItemTransition(key, action);
     item.quantity = quantity;
@@ -508,127 +793,296 @@ export class CartM {
     });
   };
 
-  checkout = () => {
-    if (!this.canModify || this.isEmpty) return;
+  private markCatalogChanges(before: ReadonlyMap<string, number | undefined>) {
+    const changed = this.items.filter((item) => {
+      const key = cartItemKey(item);
+      if (this.getItemAvailability(item) !== "available")
+        return before.has(key);
+      return this.getItemPriceMinor(item) !== before.get(key);
+    });
+    if (!changed.length) return false;
 
-    void this.checkAvailabilityAndCheckout();
-  };
+    this.changedVariantIds = new Set(changed.map(cartItemKey));
+    const hasUnavailable = changed.some(
+      (item) => this.getItemAvailability(item) === "unavailable",
+    );
+    const scope = this.#scope;
+    const removeUnavailable = () => {
+      if (scope === this.#scope) this.removeUnavailableItems();
+    };
+    showToast({
+      title: "Цены или наличие изменились",
+      type: "warning",
+      description: "Проверьте обновлённые позиции и подтвердите заказ.",
+      ...(hasUnavailable
+        ? {
+            buttonLabel: "Удалить недоступные",
+            action: removeUnavailable,
+          }
+        : {}),
+    });
+    return true;
+  }
 
-  private checkAvailabilityAndCheckout = async () => {
-    if (!(await this.loadLocalHistory())) {
+  checkout = async () => {
+    const scope = this.#scope;
+    const { ownerId, send } = scope;
+    const { origin } = this.#storage;
+    if (
+      !ownerId ||
+      !origin ||
+      !send ||
+      (!this.canCheckout && !this.canResumeCheckout)
+    )
+      return;
+
+    const pending = this.pendingAttempt;
+    this.isWorking = true;
+    try {
+      await this.#storageWriteQueue;
+      await this.#storage.checkout(ownerId, async () => {
+        if (scope !== this.#scope) return;
+
+        if (this.#checkoutResult) {
+          await this.finishCheckout(scope, this.#checkoutResult);
+          return;
+        }
+
+        const latest = await this.#storage.access(ownerId);
+        if (scope !== this.#scope || !scope.stored) return;
+        if (
+          !isSameCartState(scope.stored, latest.cart) ||
+          latest.cart.attempt?.request.requestId !== pending?.request.requestId
+        ) {
+          this.adoptUpdatedCart(latest);
+          return;
+        }
+        const attempt =
+          latest.cart.attempt ??
+          (await this.prepareCheckout(scope, ownerId, origin));
+        if (!attempt || scope !== this.#scope) return;
+
+        let outcome: TOrderReceipt | ApiError;
+        try {
+          outcome = await send(
+            ownerId,
+            attempt.request,
+            scope.controller.signal,
+          );
+        } catch (error) {
+          if (scope !== this.#scope) return;
+          const failure = safeApiError(error);
+          if (!this.canResolveFailure(failure, pending !== null)) return;
+          outcome = failure;
+        }
+        if (scope !== this.#scope) return;
+
+        this.#checkoutResult = { attempt, outcome };
+        if (!("code" in outcome))
+          runInAction(() => {
+            this.recentOrderId = outcome.id;
+          });
+        await this.finishCheckout(scope, this.#checkoutResult);
+      });
+    } catch {
+      if (scope !== this.#scope) return;
+      const outcome = this.#checkoutResult?.outcome;
+      const isConfirmed = outcome !== undefined && !("code" in outcome);
+      runInAction(() => {
+        this.needsCheckoutSync = outcome !== undefined;
+      });
       showToast({
-        title: "Не удалось загрузить историю заказов",
+        title: isConfirmed
+          ? "Заказ оформлен. Корзина не обновилась."
+          : "Не удалось сохранить корзину",
+        description: isConfirmed
+          ? `Заказ №${outcome.id} на ${formatPriceMinor(outcome.totalPriceMinor)}. Повторите сохранение корзины.`
+          : "Повторите действие.",
         type: "error",
       });
-      return;
-    }
-    if (!this.canModify) return;
-
-    const previouslyAvailable = new Set(this.availableItems.map(cartItemKey));
-    const isAvailabilityCheckSuccessful = await this.refreshAvailability();
-    if (!isAvailabilityCheckSuccessful) return;
-
-    const newlyUnavailable = this.items.filter(
-      (item) =>
-        previouslyAvailable.has(cartItemKey(item)) &&
-        this.getItemAvailability(item) !== "available",
-    );
-    const newlyAvailable = this.availableItems.filter(
-      (item) => !previouslyAvailable.has(cartItemKey(item)),
-    );
-
-    if (newlyUnavailable.length > 0 || newlyAvailable.length > 0) {
-      this.notifyAvailabilityDiff(newlyUnavailable, newlyAvailable);
-      return;
-    }
-
-    if (!this.hasAvailableItems) {
-      showToast({
-        title: "Нет доступных товаров",
-        type: "warning",
-        description: "Добавьте доступный товар, чтобы оформить заказ",
-      });
-      return;
-    }
-
-    this.executeCheckout();
-  };
-
-  private notifyAvailabilityDiff = (
-    newlyUnavailable: TCartItem[],
-    newlyAvailable: TCartItem[],
-  ) => {
-    const formatNames = (items: TCartItem[]) =>
-      items.map(({ product }) => product.name).join(", ");
-
-    if (newlyUnavailable.length > 0 && newlyAvailable.length === 0) {
-      const isSingle = newlyUnavailable.length === 1;
-      showToast({
-        title: isSingle ? "Товар стал недоступен" : "Товары стали недоступны",
-        type: "warning",
-        description: `${formatNames(newlyUnavailable)}. Проверьте заказ перед оформлением`,
-        buttonLabel: "Удалить",
-        action: this.removeUnavailableItems,
-      });
-    } else if (newlyAvailable.length > 0 && newlyUnavailable.length === 0) {
-      const isSingle = newlyAvailable.length === 1;
-      showToast({
-        title: isSingle ? "Товар стал доступен" : "Товары стали доступны",
-        type: "warning",
-        description: `${formatNames(newlyAvailable)}. Проверьте заказ перед оформлением`,
-      });
-    } else {
-      showToast({
-        title: "Статус товаров изменился",
-        type: "warning",
-        description: `Недоступны: ${formatNames(newlyUnavailable)}. Доступны: ${formatNames(newlyAvailable)}. Проверьте заказ перед оформлением`,
-        buttonLabel: "Удалить недоступные",
-        action: this.removeUnavailableItems,
-      });
-    }
-  };
-
-  private executeCheckout = () => {
-    const orderItems = this.availableItems.map((item) => ({
-      product: { id: cartItemKey(item), name: item.product.name },
-      quantity: item.quantity,
-    }));
-    const orderedVariants = new Set(
-      orderItems.map(({ product }) => product.id),
-    );
-    const orderTotalPrice = this.totalPriceMinor / 100;
-
-    this.runGlobalTransition("checkout", () => {
-      const orderId = crypto.randomUUID();
-
-      this.orderHistory.unshift({
-        id: orderId,
-        date: new Date().toISOString(),
-        items: orderItems,
-        totalPrice: orderTotalPrice,
-      });
-      this.persist(ORDERS_STORAGE_KEY, JSON.stringify(this.orderHistory));
-
-      this.displayedItems = this.displayedItems.filter(
-        (item) =>
-          !orderedVariants.has(cartItemKey(item)) || this.isRemoving(item),
-      );
-
-      this.recentOrderId = orderId;
-      if (this.#recentOrderTimer) clearTimeout(this.#recentOrderTimer);
-      this.#recentOrderTimer = setTimeout(() => {
+    } finally {
+      if (scope === this.#scope)
         runInAction(() => {
-          this.recentOrderId = null;
-          this.#recentOrderTimer = null;
+          this.isWorking = false;
         });
-      }, 600);
+    }
+  };
 
+  private async prepareCheckout(
+    scope: TCartScope,
+    ownerId: string,
+    origin: string,
+  ) {
+    const check = await this.checkCatalog(scope);
+    if (
+      !check ||
+      check.hasChanges ||
+      scope !== this.#scope ||
+      !this.hasAvailableItems ||
+      this.checkoutLimitMessage
+    )
+      return null;
+
+    const cart: TCartState = {
+      items: this.items.map((item) => toJS(item)),
+      attempt: {
+        origin,
+        ownerId,
+        request: {
+          requestId: crypto.randomUUID(),
+          catalogVersion: check.catalog.catalogVersion,
+          items: this.availableItems.map((item) => ({
+            variantId: cartItemKey(item),
+            quantity: item.quantity,
+          })),
+        },
+      },
+    };
+    const snapshot = await this.#storage.access(ownerId, (latest) =>
+      scope === this.#scope &&
+      scope.stored &&
+      isSameCartState(scope.stored, latest.cart)
+        ? { ...latest, cart }
+        : null,
+    );
+    if (scope !== this.#scope) return null;
+    if (snapshot.cart !== cart) {
+      this.adoptUpdatedCart(snapshot);
+      return null;
+    }
+
+    runInAction(() => {
+      scope.stored = cart;
+      this.pendingAttempt = cart.attempt;
+      this.changedVariantIds = new Set();
+    });
+    return cart.attempt;
+  }
+
+  private adoptUpdatedCart(
+    snapshot: Awaited<ReturnType<CartStorage["access"]>>,
+  ) {
+    runInAction(() => this.applySnapshot(snapshot));
+    showToast({
+      title: "Корзина изменилась. Проверьте её перед продолжением.",
+      type: "warning",
+    });
+  }
+
+  private canResolveFailure(failure: ApiError, isReplay: boolean) {
+    switch (failure.code) {
+      case "PERMISSION_DENIED":
+        if (!isReplay) return true;
+        this.showCheckoutDenial();
+        return false;
+      case "CATALOG_CHANGED":
+      case "ITEM_UNAVAILABLE":
+      case "REQUEST_ID_CONFLICT":
+      case "CHECKOUT_UNAVAILABLE":
+      case "CATALOG_UNAVAILABLE":
+      case "VALIDATION_ERROR":
+      case "PAYLOAD_TOO_LARGE":
+        return true;
+      default:
+        showToast({
+          title: "Не удалось подтвердить результат заказа",
+          description:
+            "Когда связь восстановится, повторите сохранённую попытку.",
+          type: "warning",
+        });
+        return false;
+    }
+  }
+
+  private async finishCheckout(scope: TCartScope, result: TResolvedCheckout) {
+    const { attempt, outcome } = result;
+    const receipt = "code" in outcome ? null : outcome;
+    const snapshot = await this.#storage.access(attempt.ownerId, (latest) => {
+      if (
+        scope !== this.#scope ||
+        latest.cart.attempt?.request.requestId !== attempt.request.requestId
+      )
+        return null;
+
+      const quantities = new Map(
+        attempt.request.items.map(({ variantId, quantity }) => [
+          variantId,
+          quantity,
+        ]),
+      );
+      const items = receipt
+        ? latest.cart.items.flatMap((item) => {
+            const quantity =
+              item.quantity - (quantities.get(cartItemKey(item)) ?? 0);
+            return quantity > 0 ? [{ ...item, quantity }] : [];
+          })
+        : latest.cart.items;
+      return { ...latest, cart: { items, attempt: null } };
+    });
+    if (scope !== this.#scope) return;
+    this.#checkoutResult = null;
+
+    runInAction(() => {
+      this.needsCheckoutSync = false;
+      if (receipt) {
+        this.runGlobalTransition("checkout", () =>
+          this.applySnapshot(snapshot),
+        );
+      } else {
+        this.applySnapshot(snapshot);
+      }
+    });
+
+    if (!("code" in outcome)) {
       showToast({
         title: "Заказ успешно оформлен",
+        description: `Заказ №${outcome.id} на ${formatPriceMinor(outcome.totalPriceMinor)}.`,
         type: "success",
       });
+    } else {
+      await this.handleOrderRefusal(scope, outcome);
+    }
+  }
+
+  private showCheckoutDenial() {
+    runInAction(() => {
+      this.isCheckoutDenied = true;
     });
-  };
+    showToast({
+      title: "Нет права на оформление заказов",
+      description: "Товары сохранены в вашей корзине.",
+      type: "warning",
+    });
+  }
+
+  private async handleOrderRefusal(scope: TCartScope, error: ApiError) {
+    switch (error.code) {
+      case "PERMISSION_DENIED":
+        this.showCheckoutDenial();
+        break;
+      case "CATALOG_CHANGED":
+      case "ITEM_UNAVAILABLE":
+      case "CATALOG_UNAVAILABLE":
+      case "CHECKOUT_UNAVAILABLE":
+        runInAction(() => {
+          this.needsCatalogCheck = true;
+          this.changedVariantIds = new Set(error.variantIds);
+        });
+        showToast({
+          title: "Сервер не подтвердил цены или наличие",
+          description: "Проверьте корзину после обновления каталога.",
+          type: "warning",
+        });
+        await this.checkCatalog(scope);
+        break;
+      default:
+        showToast({
+          title: "Сервер отклонил попытку оформления",
+          description: "Проверьте корзину перед новой попыткой.",
+          type: "error",
+        });
+    }
+  }
 }
 
-export const cartM = new CartM(refreshCatalog);
+export const cartM = new CartM(refreshCatalog, new CartStorage(API_ORIGIN));

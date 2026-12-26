@@ -19,11 +19,12 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
 }
 
 .title {
   font-size: clamp(14px, 1.5 * var(--vw), 18px);
-  @include lineClamp(1);
+  overflow-wrap: anywhere;
 }
 
 .date {

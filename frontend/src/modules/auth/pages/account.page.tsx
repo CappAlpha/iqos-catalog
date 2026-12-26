@@ -1,5 +1,6 @@
 import { observer } from "mobx-react-lite";
 
+import { CartHistory } from "@/modules/cart";
 import { ROUTES } from "@/shared/config/routes";
 import { Button } from "@/shared/ui/Button";
 
@@ -51,6 +52,7 @@ const AccountPage = observer(() => {
           </>
         )}
       </div>
+      {auth.user && <CartHistory />}
     </main>
   );
 });

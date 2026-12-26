@@ -88,6 +88,32 @@ const credentials = { username: "Alice", password: "A test password only" };
 const invalidSession = new ApiError("SESSION_INVALID", 401);
 const expiredAccess = new ApiError("ACCESS_EXPIRED", 401);
 
+it("повторяет защищённый запрос один раз после refresh и сверяет владельца", async () => {
+  const { channel, tab } = fixture();
+  const { session } = tab();
+  const first = token("Alice", 1);
+  const second = token("Alice", 2);
+  channel.refresh.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+  await session.reconcile();
+  const request = vi
+    .fn<(jwt: string, signal: AbortSignal) => Promise<void>>()
+    .mockRejectedValue(expiredAccess);
+
+  await expect(session.withUserAccess("Bob", request)).rejects.toMatchObject({
+    code: "SESSION_CHANGED",
+  });
+  expect(request).not.toHaveBeenCalled();
+
+  await expect(session.withUserAccess("Alice", request)).rejects.toMatchObject({
+    code: "ACCESS_EXPIRED",
+  });
+  expect(request.mock.calls.map(([jwt]) => jwt)).toEqual([
+    first.accessToken,
+    second.accessToken,
+  ]);
+  expect(channel.refresh).toHaveBeenCalledTimes(2);
+});
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();

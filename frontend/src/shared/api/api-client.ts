@@ -5,7 +5,9 @@ import { parseApiOrigin } from "./api-origin.util";
 
 type TWebAuthAction = "login" | "register" | "refresh" | "logout";
 type TApiPath =
-  `/api/auth/${TWebAuthAction | "me" | "logout-all"}` | "/api/catalog";
+  | `/api/auth/${TWebAuthAction | "me" | "logout-all"}`
+  | "/api/catalog"
+  | "/api/orders";
 
 const createClient = (withCredentials: boolean) =>
   axios.create({
@@ -67,6 +69,48 @@ export class ApiClient {
     );
   }
 
+  createOrder(
+    token: string,
+    data: object,
+    signal: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      this.withoutCookies,
+      "/api/orders",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        data,
+        signal,
+        timeout: 45_000,
+      },
+      200,
+      201,
+    );
+  }
+
+  orders(
+    token: string,
+    page: number,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      this.withoutCookies,
+      "/api/orders",
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+        params: { page, limit },
+        signal,
+      },
+      200,
+    );
+  }
+
   logoutAll(token: string): Promise<unknown> {
     return this.request(
       this.withoutCookies,
@@ -87,7 +131,7 @@ export class ApiClient {
     client: ReturnType<typeof createClient>,
     url: TApiPath,
     options: Parameters<typeof client.request>[0],
-    expectedStatus: number,
+    ...expectedStatuses: number[]
   ): Promise<unknown> {
     if (!this.origin) throw new ApiError("UNAVAILABLE");
 
@@ -104,7 +148,7 @@ export class ApiClient {
       throw new ApiError("NETWORK_UNCERTAIN");
     }
 
-    if (response.status !== expectedStatus)
+    if (!expectedStatuses.includes(response.status))
       throw apiError(response.status, response.data);
     return response.data;
   }

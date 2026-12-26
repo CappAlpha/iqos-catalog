@@ -37,6 +37,17 @@ export class AuthModel {
     return this.session?.reconcile(verifyProfile) ?? Promise.resolve();
   }
 
+  withUserAccess = <T>(
+    ownerId: string,
+    request: (token: string, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> => {
+    if (!this.session || this.user?.id !== ownerId) {
+      return Promise.reject(new ApiError("SESSION_CHANGED"));
+    }
+
+    return this.session.withUserAccess(ownerId, request);
+  };
+
   submit = async (
     action: TCredentialAction,
     credentials: ICredentials,

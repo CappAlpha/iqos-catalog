@@ -59,6 +59,17 @@
   }
 }
 
+.guestItems {
+  margin-bottom: 20px;
+}
+
+.transferActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--cart-layout-gap);
+}
+
 .emptyStateSkeleton {
   @include skeleton;
   border-radius: 6px;

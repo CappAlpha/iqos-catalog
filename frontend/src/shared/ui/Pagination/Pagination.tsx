@@ -2,26 +2,35 @@ import clsx from "clsx";
 
 import { useViewport } from "@/shared/hooks/useViewport";
 
-import { buildPagination } from "../../lib/pagination";
+import { buildPagination } from "./pagination.util";
 
 import s from "./Pagination.module.scss";
 
-interface IProps {
+interface IPaginationProps {
   page: number;
   totalPages: number;
   onChange: (page: number) => void;
+  label: string;
 }
 
-export const Pagination = ({ page, totalPages, onChange }: IProps) => {
+export const Pagination = ({
+  page,
+  totalPages,
+  onChange,
+  label,
+}: IPaginationProps) => {
   const { isMobileS } = useViewport();
   const items = buildPagination(page, totalPages);
 
+  if (items.length === 0) return null;
+
   return (
-    <nav className={s.root} aria-label="Pagination">
+    <nav aria-label={label}>
       <ul className={s.wrap}>
         {!isMobileS && (
           <li>
             <button
+              type="button"
               className={s.btn}
               onClick={() => onChange(page - 1)}
               disabled={page <= 1}
@@ -49,6 +58,7 @@ export const Pagination = ({ page, totalPages, onChange }: IProps) => {
           return (
             <li key={`page-${item.value}`}>
               <button
+                type="button"
                 className={clsx(s.btn, isActive && s.active)}
                 onClick={() => onChange(item.value)}
                 aria-label={`Страница ${item.value}`}
@@ -63,6 +73,7 @@ export const Pagination = ({ page, totalPages, onChange }: IProps) => {
         {!isMobileS && (
           <li>
             <button
+              type="button"
               className={s.btn}
               onClick={() => onChange(page + 1)}
               disabled={page >= totalPages}

@@ -3,6 +3,7 @@ import type { PreferencesPlugin } from "@capacitor/preferences";
 import { IS_CAPACITOR } from "@/shared/config/platform";
 
 let modulePromise: Promise<{ Preferences: PreferencesPlugin }> | undefined;
+const queues = new Map<string, Promise<void>>();
 
 const loadPreferencesModule = () => {
   if (import.meta.env.MODE !== "capacitor" || !IS_CAPACITOR) {
@@ -36,8 +37,27 @@ export const storage = {
       return;
     }
 
-    if (globalThis.window) {
-      localStorage.setItem(key, value);
-    }
+    localStorage.setItem(key, value);
   },
 };
+
+export async function withCartLock<T>(
+  key: string,
+  operation: () => T | Promise<T>,
+): Promise<T> {
+  if (!IS_CAPACITOR && globalThis.navigator?.locks) {
+    return navigator.locks.request(key, operation);
+  }
+
+  const pending = (queues.get(key) ?? Promise.resolve()).then(operation);
+  const settled = pending.then(
+    () => undefined,
+    () => undefined,
+  );
+  queues.set(key, settled);
+  try {
+    return await pending;
+  } finally {
+    if (queues.get(key) === settled) queues.delete(key);
+  }
+}
