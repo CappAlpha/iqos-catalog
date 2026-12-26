@@ -1,5 +1,36 @@
 # Приложение для подключения IQOS DUO (web, mobile для Android)
 
+## Первый запуск с нуля
+
+Запускайте команды из корня свежего клона. Нужны Node.js 24.7 или новее в линейке 24.x и версия pnpm из поля `packageManager` в [package.json](package.json).
+
+### Веб с авторизацией на Windows
+
+Выполните в Windows PowerShell 5.1 (`powershell.exe`).
+
+```powershell
+pnpm install --frozen-lockfile
+.\backend\scripts\local-https\start-https.ps1 -SetupCertificate
+$env:SQLITE_PATH = Join-Path (Get-Location).Path 'backend/data.local/iqos.sqlite'
+pnpm db:migrate
+pnpm dev
+```
+
+Откройте [страницу входа](https://localhost:8443/iqos-catalog/login). Состояние API можно проверить по адресу [localhost:8443/api/health](https://localhost:8443/api/health). [Подробности настройки HTTPS](#локальный-https-для-входа-на-windows)
+
+### Только веб-клиент
+
+На свежем клоне эти команды запускают Vite по HTTP. Откройте адрес из вывода Vite.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Для нативного запуска нужны отдельные шаги. [Android](#сборка-debug-apk-для-android) · [iOS](frontend/ios/App/CapApp-SPM/README.md#first-run-from-a-clean-clone)
+
+## О проекте
+
 Приложение реализует взаимодействие с API, подключение к устройству IQOS DUO по Bluetooth и USB с возможностью запуска в браузере (с использованием Web API для Bluetooth и USB) и в мобильном приложении для Android (с использованием нативных функций).
 
 Подключение производилось на устройстве `IQOS 3.1 (DUO) SW Charger v21.2.0` c такими параметрами:
@@ -34,10 +65,8 @@
 
 В коммите `388201f9abdd9b60559361e341edae1442691f5b` Firefox может показывать неподтверждённый выход после успешного ответа сервера. Для проверки исправления используйте актуальную рабочую копию ветки `add-backend`.
 
-**1. Запуск веб-версии (локально):**
+### Сборка веб-версии
 
-- Установите зависимости из корня: `pnpm install --frozen-lockfile`
-- Для запуска в dev-режиме используйте `pnpm dev`. Для входа в аккаунт на Windows сначала настройте [локальный HTTPS](#локальный-https-для-входа-на-windows).
 - Для сборки проекта: `pnpm build`. Результат находится в `frontend/dist/`.
 - Опубликованный сайт доступен на [GitHub Pages](https://cappalpha.github.io/iqos-catalog/). На 26 декабря 2026 года там размещена сборка с XML-фидом и без входа.
 
@@ -57,34 +86,17 @@
 
 ### Локальный HTTPS для входа на Windows
 
-Выполните команды после клонирования из корня проекта во встроенном Windows PowerShell 5.1 (`powershell.exe`). Используйте Node.js 24.7 или новее в линейке 24.x и закреплённую версию pnpm.
+Выполните [команды первого запуска с авторизацией](#веб-с-авторизацией-на-windows). `pnpm db:migrate` подготавливает `backend/data.local/iqos.sqlite`, которую затем использует Fastify. Команда `pnpm dev` запускает Vite и Fastify. Vite принимает HTTPS-запросы и передаёт `/api` локальному Fastify.
 
-1. Установите зависимости.
+При настройке HTTPS Windows добавляет доверие к публичной части сертификата для `localhost` в профиле текущего пользователя и хранит закрытый ключ в этом же профиле. Сертификат действует 30 дней. Для обновления повторите команду настройки из корня проекта.
 
-   ```powershell
-   pnpm install --frozen-lockfile
-   ```
+```powershell
+.\backend\scripts\local-https\start-https.ps1 -SetupCertificate
+```
 
-2. Настройте сертификат для `localhost`. Повторите этот шаг после истечения его срока.
+SQLite, отпечаток сертификата и кеш Vite хранятся в исключённом из Git каталоге `backend/data.local/`. При запуске Vite скрипт удаляет временный зашифрованный PFX после передачи.
 
-   ```powershell
-   .\backend\scripts\local-https\start-https.ps1 -SetupCertificate
-   ```
-
-   Скрипт создаёт `backend/data.local/` и сохраняет в нём отпечаток сертификата. Сертификат выпускается на 30 дней. Windows добавляет доверие к его публичной части в профиле текущего пользователя и хранит закрытый ключ в этом же профиле. При запуске Vite скрипт удаляет временный зашифрованный PFX после передачи.
-
-3. Подготовьте локальную SQLite, которую будет использовать Fastify.
-
-   ```powershell
-   $env:SQLITE_PATH = Join-Path (Get-Location).Path 'backend/data.local/iqos.sqlite'
-   pnpm db:migrate
-   ```
-
-4. Запустите `pnpm dev` и откройте [страницу входа](https://localhost:8443/iqos-catalog/login). Vite запускает Fastify и проксирует запросы `/api`. Состояние API доступно по [`/api/health`](https://localhost:8443/api/health).
-
-Скрипты находятся в `backend/scripts/local-https/`. SQLite, отпечаток сертификата и кеш Vite остаются в исключённом из Git каталоге `backend/data.local/`. До настройки сертификата `pnpm dev` запускает Vite в обычном HTTP-режиме.
-
-**2. Сборка debug APK для Android**
+### Сборка debug APK для Android
 
 Понадобятся JDK 21 и Android SDK Platform 37.0. Используйте готовый Android-проект из каталога `frontend/android/`. APK поддерживает Android 8.0 (API 26) и новее.
 
