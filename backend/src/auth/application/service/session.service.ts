@@ -1,6 +1,8 @@
 import type {
     IRefreshGeneration,
     ISessionRepository,
+    ISessionTransaction,
+    IStoredRefresh,
 } from "#src/auth/application/interface/session-repository.interface";
 import type { IAccessTokenCodec, IRefreshTokenCodec } from "#src/auth/application/interface/session-tokens.interface";
 import { isSessionActive } from "#src/auth/domain/type/session.type";
@@ -30,7 +32,9 @@ interface ITokenPair extends IAccessIdentity {
     readonly refreshExpiresAt: number;
 }
 
-type TRefreshResult = { readonly status: "issued"; readonly pair: ITokenPair } | { readonly status: "invalid-session" };
+type TRefreshResult =
+    | { readonly status: "issued"; readonly pair: ITokenPair; readonly user: IStoredRefresh["user"] }
+    | { readonly status: "invalid-session" };
 
 type TAccessResult =
     | { readonly status: "authorized"; readonly identity: IAccessIdentity }
@@ -43,28 +47,35 @@ export class SessionService {
         this.dependencies = dependencies;
     }
 
-    public async create(userId: string, channel: TSessionChannel): Promise<ITokenPair> {
-        const { repository, now, newId, lifetimes } = this.dependencies;
+    public create(userId: string, channel: TSessionChannel): Promise<ITokenPair> {
+        return this.dependencies.repository.write((transaction) =>
+            this.createInTransaction(transaction, userId, channel),
+        );
+    }
 
-        return repository.write(async (transaction) => {
-            const createdAt = now();
-            const absoluteExpiresAt = createdAt + lifetimes.absoluteTtlSeconds * SECOND_MS;
-            const session: ISession = {
-                sessionId: newId(),
-                userId,
-                channel,
-                createdAt,
-                lastRefreshedAt: createdAt,
-                idleExpiresAt: this.idleExpiry(createdAt, absoluteExpiresAt),
-                absoluteExpiresAt,
-                revokedAt: null,
-            };
-            const issued = await this.issue(session, createdAt);
-            if (!issued) throw new Error("A new session must have time to issue an access token");
+    public async createInTransaction(
+        transaction: Pick<ISessionTransaction, "create">,
+        userId: string,
+        channel: TSessionChannel,
+    ): Promise<ITokenPair> {
+        const { now, newId, lifetimes } = this.dependencies;
+        const createdAt = now();
+        const absoluteExpiresAt = createdAt + lifetimes.absoluteTtlSeconds * SECOND_MS;
+        const session: ISession = {
+            sessionId: newId(),
+            userId,
+            channel,
+            createdAt,
+            lastRefreshedAt: createdAt,
+            idleExpiresAt: this.idleExpiry(createdAt, absoluteExpiresAt),
+            absoluteExpiresAt,
+            revokedAt: null,
+        };
+        const issued = await this.issue(session, createdAt);
+        if (!issued) throw new Error("A new session must have time to issue an access token");
 
-            await transaction.create(session, issued.generation);
-            return issued.pair;
-        });
+        await transaction.create(session, issued.generation);
+        return issued.pair;
     }
 
     public async validateAccess(token: string): Promise<TAccessResult> {
@@ -115,7 +126,7 @@ export class SessionService {
                 const issued = await this.issue(updated, refreshedAt);
                 if (!issued) return { status: "invalid-session" };
                 if (!(await transaction.rotate(updated, hash, issued.generation))) return "retry";
-                return { status: "issued", pair: issued.pair };
+                return { status: "issued", pair: issued.pair, user: current.user };
             });
 
         const first = await rotate();

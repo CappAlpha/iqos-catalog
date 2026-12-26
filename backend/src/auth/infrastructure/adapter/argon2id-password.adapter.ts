@@ -8,6 +8,7 @@ const TAG_LENGTH = 32;
 const MAX_RUNNING = 2;
 const MAX_WAITING = 8;
 const derive = promisify(argon2);
+const DUMMY_HASH = "$argon2id$v=19$m=19456,t=2,p=1$d0wPRZsWQ/8AMSwY/g00/Q$UzCcJcp/eskGIek3JkFVQqd3gCdVY5vjfAH3zxyJADg";
 
 // PHC encoding without padding. Cap verification cost independently of the stored parameters.
 const HASH_PATTERN =
@@ -67,26 +68,14 @@ export class Argon2idPasswordAdapter implements IPasswordHasher {
     }
 
     public async verify(password: string, hash: string | null): Promise<TPasswordVerification> {
-        if (hash === null) {
-            await this.run(() =>
-                derive("argon2id", {
-                    ...Argon2idParameters,
-                    message: password,
-                    nonce: Buffer.alloc(SALT_LENGTH),
-                    tagLength: TAG_LENGTH,
-                }),
-            );
-            return "invalid";
-        }
-
-        const parsed = parseHash(hash);
+        const parsed = parseHash(hash ?? DUMMY_HASH);
         if (!parsed) return "invalid";
 
         const { tag, ...parameters } = parsed;
         const actual = await this.run(() =>
             derive("argon2id", { ...parameters, message: password, tagLength: TAG_LENGTH }),
         );
-        if (!timingSafeEqual(tag, actual)) return "invalid";
+        if (!timingSafeEqual(tag, actual) || hash === null) return "invalid";
 
         return parsed.memory < Argon2idParameters.memory || parsed.passes < Argon2idParameters.passes
             ? "rehash"

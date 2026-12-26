@@ -1,3 +1,4 @@
+export { AuthService } from "#src/auth/application/service/auth.service";
 export { CredentialsService } from "#src/auth/application/service/credentials.service";
 export { SessionService } from "#src/auth/application/service/session.service";
 export { AccessJwtAdapter } from "#src/auth/infrastructure/adapter/access-jwt.adapter";
@@ -10,3 +11,4 @@ export { refreshTokenCodec } from "#src/auth/infrastructure/adapter/refresh-toke
 export { SqliteSessionRepository } from "#src/auth/infrastructure/repository/sqlite-session.repository";
 export { startSessionCleanup } from "#src/auth/infrastructure/service/session-cleanup.service";
 export { authenticateAccess } from "#src/auth/presentation/handler/access-authentication.handler";
+export { authRoutes } from "#src/auth/presentation/route/auth.route";

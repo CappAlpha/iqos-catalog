@@ -1,0 +1,413 @@
+import { buildApp } from "#src/app";
+import { AccessJwtAdapter, authRoutes, refreshTokenCodec } from "#src/auth/index";
+import { createAuthEnv } from "#src/config/testing/auth-env.fixture";
+import { createTemporaryDatabase } from "#src/shared/database/testing/temporary-database.fixture";
+import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from "fastify";
+import { decodeJwt } from "jose";
+import { PassThrough } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const PASSWORD = "  Пароль для теста 🌙 7Qz  ";
+const WRONG_PASSWORD = "Another credential 2Mb";
+const CookieName = "__Host-iqos_refresh";
+const AuthPath = "/api/auth";
+const NativePath = "/api/auth/native";
+
+interface ITokens {
+    user: { id: string; username: string };
+    accessToken: string;
+    tokenType: "Bearer";
+    expiresIn: number;
+}
+
+interface INativeTokens extends ITokens {
+    refreshToken: string;
+}
+
+interface IErrorResponse {
+    error: { code: string; message: string; traceId: string };
+}
+
+function expectError(response: LightMyRequestResponse, status: number, code: string) {
+    expect(response.statusCode).toBe(status);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    const body = response.json<IErrorResponse>();
+    const { message, traceId } = body.error;
+    expect(message).toEqual(expect.any(String));
+    expect(traceId).toMatch(/^[\da-f-]{36}$/u);
+    expect(body).toEqual({ error: { code, message, traceId } });
+}
+
+function readCookie(response: LightMyRequestResponse) {
+    const header = response.headers["set-cookie"];
+    expect(header).toEqual(expect.stringContaining("; Path=/; HttpOnly; Secure; SameSite=Strict"));
+    if (typeof header !== "string") throw new Error("Expected one refresh cookie");
+
+    return header.split(";", 1)[0] ?? "";
+}
+
+function bearer(accessToken: string) {
+    return { authorization: `Bearer ${accessToken}` };
+}
+
+describe("HTTP API аккаунта", () => {
+    let fixture: Awaited<ReturnType<typeof createTemporaryDatabase>>;
+    let built: Awaited<ReturnType<typeof buildApp>>;
+    let app: FastifyInstance;
+    let log: string;
+
+    beforeEach(async () => {
+        fixture = await createTemporaryDatabase();
+        await fixture.database.migrate.latest();
+        const stream = new PassThrough().setEncoding("utf8");
+        log = "";
+        stream.on("data", (chunk: string) => {
+            log += chunk;
+        });
+        built = await buildApp(
+            {
+                ...createAuthEnv(),
+                NODE_ENV: "test",
+                LOG_LEVEL: "info",
+                CATALOG_MODE: "local",
+                FEED_FILE: "assets/feed/missing-auth-test-fixture.xml",
+                SQLITE_PATH: fixture.filename,
+            },
+            stream,
+        );
+        ({ app } = built);
+        const { auth, sessions, users } = built;
+        app.register(authRoutes, { prefix: AuthPath, auth, sessions, users });
+    });
+
+    afterEach(async () => {
+        try {
+            await app?.close();
+        } finally {
+            await fixture?.dispose();
+        }
+    });
+
+    function post(url: string, payload: NonNullable<InjectOptions["payload"]>, headers?: InjectOptions["headers"]) {
+        return app.inject({
+            method: "POST",
+            url,
+            headers: { "content-type": "application/json", ...headers },
+            payload,
+        });
+    }
+
+    it("регистрирует аккаунт и сохраняет сессию Web, выдаёт профиль и ротирует cookie", async () => {
+        const registered = await post(`${AuthPath}/register`, { username: " MiX.ed_7 ", password: PASSWORD });
+        expect(registered.statusCode).toBe(201);
+        expect(registered.headers["cache-control"]).toBe("no-store");
+        expect(app.server.listening).toBe(false);
+        const first = registered.json<ITokens>();
+        const firstCookie = readCookie(registered);
+
+        const me = await app.inject({ url: `${AuthPath}/me`, headers: bearer(first.accessToken) });
+        const refreshed = await post(`${AuthPath}/refresh`, {}, { cookie: firstCookie });
+        const next = refreshed.json<ITokens>();
+        const claims = decodeJwt(first.accessToken);
+
+        expect(first).toEqual({
+            user: { id: claims.sub, username: "MiX.ed_7" },
+            accessToken: first.accessToken,
+            tokenType: "Bearer",
+            expiresIn: first.expiresIn,
+        });
+        expect(first.expiresIn).toBeLessThanOrEqual(built.config.auth.accessTtlSeconds);
+        expect(first.expiresIn).toBeGreaterThan(0);
+        expect(me.statusCode).toBe(200);
+        expect(me.headers["cache-control"]).toBe("no-store");
+        expect(me.json()).toEqual({ user: first.user });
+        expect(refreshed.statusCode).toBe(200);
+        expect(refreshed.headers["cache-control"]).toBe("no-store");
+        expect(next).toEqual({ ...first, accessToken: next.accessToken, expiresIn: next.expiresIn });
+        expect(next.expiresIn).toBeGreaterThan(0);
+        expect(decodeJwt(next.accessToken)).toMatchObject({ sid: claims.sid, sub: claims.sub });
+        expect(readCookie(refreshed)).not.toBe(firstCookie);
+        expect(await fixture.database("refresh_tokens").pluck("token_hash")).toHaveLength(2);
+    });
+
+    it("создаёт отдельный вход при недоступном XML и отзывает все устройства только владельца", async () => {
+        const native = await post(`${NativePath}/register`, { username: "Buyer", password: PASSWORD });
+        const first = native.json<INativeTokens>();
+        const catalog = await app.inject("/api/catalog");
+        const web = await post(`${AuthPath}/login`, { username: " bUYER ", password: PASSWORD });
+        const second = web.json<ITokens>();
+        const other = await post(`${NativePath}/register`, { username: "Another", password: PASSWORD });
+        const otherTokens = other.json<INativeTokens>();
+        const rotated = await post(`${NativePath}/refresh`, { refreshToken: first.refreshToken });
+        const newNative = rotated.json<INativeTokens>();
+
+        expect(catalog.statusCode).toBe(503);
+        expect(native.statusCode).toBe(201);
+        expect(native.headers["set-cookie"]).toBeUndefined();
+        expect(first).toEqual({
+            user: { id: decodeJwt(first.accessToken).sub, username: "Buyer" },
+            accessToken: first.accessToken,
+            refreshToken: first.refreshToken,
+            tokenType: "Bearer",
+            expiresIn: first.expiresIn,
+        });
+        expect(first.expiresIn).toBeGreaterThan(0);
+        expect(web.statusCode).toBe(200);
+        expect(second.user).toEqual(first.user);
+        expect(decodeJwt(second.accessToken).sid).not.toBe(decodeJwt(first.accessToken).sid);
+        expect(rotated.statusCode).toBe(200);
+        expect(rotated.headers["set-cookie"]).toBeUndefined();
+        expect(newNative.refreshToken).not.toBe(first.refreshToken);
+
+        const logout = await post(`${AuthPath}/logout-all`, {}, bearer(second.accessToken));
+
+        expect(logout.statusCode).toBe(204);
+        expect(logout.body).toBe("");
+        expect(logout.headers["cache-control"]).toBe("no-store");
+        for (const token of [first.accessToken, second.accessToken, newNative.accessToken]) {
+            const me = await app.inject({ url: `${AuthPath}/me`, headers: bearer(token) });
+            expectError(me, 401, "SESSION_INVALID");
+        }
+        expectError(
+            await post(`${NativePath}/refresh`, { refreshToken: newNative.refreshToken }),
+            401,
+            "SESSION_INVALID",
+        );
+        const otherMe = await app.inject({ url: `${AuthPath}/me`, headers: bearer(otherTokens.accessToken) });
+        expect(otherMe.statusCode).toBe(200);
+        expect(otherMe.json()).toEqual({ user: otherTokens.user });
+    });
+
+    it("возвращает одинаковый отказ при неверном пароле и неизвестном логине", async () => {
+        await post(`${AuthPath}/register`, { username: "Buyer", password: PASSWORD });
+
+        const wrong = await post(`${AuthPath}/login`, { username: "Buyer", password: WRONG_PASSWORD });
+        const absent = await post(`${AuthPath}/login`, { username: "Unknown", password: WRONG_PASSWORD });
+
+        expectError(wrong, 401, "INVALID_CREDENTIALS");
+        expectError(absent, 401, "INVALID_CREDENTIALS");
+        const { date: wrongDate, ...wrongHeaders } = wrong.headers;
+        const { date: absentDate, ...absentHeaders } = absent.headers;
+        expect(wrongDate).toBeDefined();
+        expect(absentDate).toBeDefined();
+        expect(wrongHeaders).toEqual(absentHeaders);
+        const { traceId } = wrong.json<IErrorResponse>().error;
+        expect(wrong.json()).toEqual({ error: { ...absent.json<IErrorResponse>().error, traceId } });
+    });
+
+    it("после возможной потери ответа отклоняет повтор регистрации и принимает обычный вход", async () => {
+        const { statusCode } = await post(`${AuthPath}/register`, { username: " Buyer ", password: PASSWORD });
+
+        const duplicate = await post(`${NativePath}/register`, { username: "bUYER", password: PASSWORD });
+        const login = await post(`${NativePath}/login`, { username: "buyer", password: PASSWORD });
+
+        expect(statusCode).toBe(201);
+        expectError(duplicate, 409, "REGISTRATION_UNAVAILABLE");
+        expect(duplicate.headers["set-cookie"]).toBeUndefined();
+        expect(login.statusCode).toBe(200);
+        expect(await fixture.database("users").pluck("username_key")).toEqual(["buyer"]);
+        expect(await fixture.database("sessions").pluck("id")).toHaveLength(2);
+    });
+
+    it("откатывает аккаунт и сессию при сбое записи первого refresh-токена", async () => {
+        const { database } = fixture;
+        await database.raw(`CREATE TRIGGER fail_first_refresh BEFORE INSERT ON refresh_tokens
+            BEGIN SELECT RAISE(ABORT, 'fixture private database message'); END`);
+
+        const failed = await post(`${AuthPath}/register`, { username: "Buyer", password: PASSWORD });
+
+        expectError(failed, 500, "INTERNAL_ERROR");
+        expect(failed.headers["set-cookie"]).toBeUndefined();
+        expect(await database("users").select("id")).toEqual([]);
+        expect(await database("sessions").select("id")).toEqual([]);
+        expect(await database("refresh_tokens").select("id")).toEqual([]);
+        expect(log).not.toContain("fixture private database message");
+
+        await database.raw("DROP TRIGGER fail_first_refresh");
+        const retried = await post(`${AuthPath}/register`, { username: "Buyer", password: PASSWORD });
+        expect(retried.statusCode).toBe(201);
+    });
+
+    it("соблюдает лимит по нормализованному отсутствующему логину независимо от адреса и канала", async () => {
+        for (let count = 0; count <= 5; count++) {
+            const response = await app.inject({
+                method: "POST",
+                url: count % 2 ? `${NativePath}/login` : `${AuthPath}/login`,
+                remoteAddress: `192.0.2.${count + 1}`,
+                payload: { username: count % 2 ? " MissING " : "missing", password: WRONG_PASSWORD },
+            });
+
+            if (count < 5) expectError(response, 401, "INVALID_CREDENTIALS");
+            else {
+                expectError(response, 429, "RATE_LIMITED");
+                expect(response.headers["retry-after"]).toEqual(expect.stringMatching(/^[1-9]\d*$/u));
+            }
+        }
+    });
+
+    it("ограничивает регистрацию по адресу соединения и учитывает refresh отдельно", async () => {
+        for (let count = 0; count <= 5; count++) {
+            const response = await post(
+                `${AuthPath}/register`,
+                { username: `buyer${count}`, password: "short" },
+                { "x-forwarded-for": `192.0.2.${count + 1}` },
+            );
+
+            if (count < 5) expectError(response, 400, "VALIDATION_ERROR");
+            else {
+                expectError(response, 429, "RATE_LIMITED");
+                expect(response.headers["retry-after"]).toBeDefined();
+            }
+        }
+
+        const unknown = refreshTokenCodec.generate();
+        for (let count = 0; count <= 30; count++) {
+            const refresh = await post(`${NativePath}/refresh`, { refreshToken: unknown });
+
+            if (count < 30) expectError(refresh, 401, "SESSION_INVALID");
+            else {
+                expectError(refresh, 429, "RATE_LIMITED");
+                expect(refresh.headers["retry-after"]).toBeDefined();
+            }
+        }
+    });
+
+    it("отклоняет чужие поля, параметры, неправильные типы, формат и размер тела", async () => {
+        const extraRole = { username: "Buyer", password: PASSWORD, role: "admin" };
+        const invalidRequests = [
+            [`${AuthPath}/register`, extraRole],
+            [`${NativePath}/register`, extraRole],
+            [`${AuthPath}/login`, { username: 123, password: PASSWORD }],
+            [`${NativePath}/login`, "null"],
+            [`${NativePath}/refresh`, "{"],
+            [`${NativePath}/logout`, {}],
+            [`${NativePath}/refresh`, { refreshToken: "a".repeat(43) }],
+            [`${AuthPath}/refresh`, { refreshToken: refreshTokenCodec.generate() }],
+            [`${AuthPath}/logout?token=private-query`, {}],
+            [`${AuthPath}/logout-all`, { userId: "another-user" }],
+        ] as const;
+
+        for (const [url, payload] of invalidRequests) {
+            expectError(await post(url, payload), 400, "VALIDATION_ERROR");
+        }
+        const media = await post(`${AuthPath}/login`, "username=buyer", { "content-type": "text/plain" });
+        const tooLarge = await post(`${AuthPath}/login`, { username: "buyer", password: "x".repeat(8_192) });
+
+        expectError(media, 415, "UNSUPPORTED_MEDIA_TYPE");
+        expectError(tooLarge, 413, "PAYLOAD_TOO_LARGE");
+        expect(await fixture.database("users").select("id")).toEqual([]);
+    });
+
+    it("выходит по refresh при истёкшем Bearer и одинаково отвечает при повторном выходе", async () => {
+        const registered = await post(`${AuthPath}/register`, { username: "Buyer", password: PASSWORD });
+        const { accessToken, user } = registered.json<ITokens>();
+        const cookie = readCookie(registered);
+        const { sid } = decodeJwt(accessToken);
+        if (typeof sid !== "string") throw new Error("Expected a sid claim");
+        const expiresAt = Math.floor(Date.now() / 1_000) - 1;
+        const expired = await new AccessJwtAdapter(built.config.auth).sign({
+            sessionId: sid,
+            userId: user.id,
+            issuedAt: expiresAt - 30,
+            expiresAt,
+        });
+
+        const meExpired = await app.inject({ url: `${AuthPath}/me`, headers: bearer(expired) });
+        const meMissing = await app.inject({ url: `${AuthPath}/me`, headers: { cookie } });
+        const meInvalid = await app.inject({ url: `${AuthPath}/me`, headers: bearer("invalid") });
+        const logout = await post(`${AuthPath}/logout`, {}, { cookie, ...bearer(expired) });
+        const repeat = await post(`${AuthPath}/logout`, {}, { cookie });
+        const noCookie = await post(`${AuthPath}/logout`, {});
+        const unknown = await post(`${NativePath}/logout`, { refreshToken: refreshTokenCodec.generate() });
+        const meRevoked = await app.inject({ url: `${AuthPath}/me`, headers: bearer(accessToken) });
+
+        expectError(meExpired, 401, "ACCESS_EXPIRED");
+        expect(meExpired.headers["www-authenticate"]).toBe("Bearer");
+        expectError(meMissing, 401, "AUTH_REQUIRED");
+        expectError(meInvalid, 401, "INVALID_ACCESS");
+        expectError(meRevoked, 401, "SESSION_INVALID");
+        expect(unknown.statusCode).toBe(204);
+        expect(unknown.headers["set-cookie"]).toBeUndefined();
+        for (const result of [logout, repeat, noCookie]) {
+            expect(result.statusCode).toBe(204);
+            expect(result.headers["cache-control"]).toBe("no-store");
+            expect(result.headers["set-cookie"]).toEqual(expect.stringContaining(`${CookieName}=; Max-Age=0;`));
+            expect(result.body).toBe("");
+        }
+    });
+
+    it("после потери ответа на refresh отзывает сессию при повторе старого значения", async () => {
+        const registered = await post(`${NativePath}/register`, { username: "Buyer", password: PASSWORD });
+        const first = registered.json<INativeTokens>();
+        const rotated = await post(`${NativePath}/refresh`, { refreshToken: first.refreshToken });
+        const next = rotated.json<INativeTokens>();
+
+        const repeated = await post(`${NativePath}/refresh`, { refreshToken: first.refreshToken });
+        const current = await post(`${NativePath}/refresh`, { refreshToken: next.refreshToken });
+        const me = await app.inject({ url: `${AuthPath}/me`, headers: bearer(next.accessToken) });
+
+        expect(rotated.statusCode).toBe(200);
+        expectError(repeated, 401, "SESSION_INVALID");
+        expectError(current, 401, "SESSION_INVALID");
+        expectError(me, 401, "SESSION_INVALID");
+    });
+
+    it("отклоняет истёкший refresh и не помечает поколение использованным", async () => {
+        const registered = await post(`${NativePath}/register`, { username: "Buyer", password: PASSWORD });
+        const { refreshToken } = registered.json<INativeTokens>();
+        await fixture.database("refresh_tokens").update({
+            issued_at: new Date(Date.now() - 3_000).toISOString(),
+            expires_at: new Date(Date.now() - 1_000).toISOString(),
+        });
+
+        const expired = await post(`${NativePath}/refresh`, { refreshToken });
+
+        expectError(expired, 401, "SESSION_INVALID");
+        expect(await fixture.database("refresh_tokens").pluck("used_at")).toEqual([null]);
+    });
+
+    it("возвращает 503 без очистки cookie, если база занята и отзыв не записан", async () => {
+        const registered = await post(`${AuthPath}/register`, { username: "Buyer", password: PASSWORD });
+        const cookie = readCookie(registered);
+        const { accessToken } = registered.json<ITokens>();
+        const writer = await fixture.database.transaction();
+        await writer.raw("UPDATE sessions SET id = id WHERE 0");
+
+        try {
+            const logout = await post(`${AuthPath}/logout`, {}, { cookie });
+            expectError(logout, 503, "DATABASE_UNAVAILABLE");
+            expect(logout.headers["set-cookie"]).toBeUndefined();
+        } finally {
+            await writer.rollback();
+        }
+
+        const me = await app.inject({ url: `${AuthPath}/me`, headers: bearer(accessToken) });
+        expect(me.statusCode).toBe(200);
+    });
+
+    it("пишет в журнал traceId и шаблон маршрута без секретов, тела и идентификатора сессии", async () => {
+        const registered = await post(`${NativePath}/register`, { username: "Buyer", password: PASSWORD });
+        const { accessToken, refreshToken } = registered.json<INativeTokens>();
+        const user = await fixture.database("users").first<{ password_hash: string }>("password_hash");
+        const { sid } = decodeJwt(accessToken);
+        if (!user || typeof sid !== "string") throw new Error("Expected stored credentials and a sid claim");
+
+        const invalid = await post(
+            `${AuthPath}/login?token=${refreshToken}`,
+            {
+                username: "Buyer",
+                password: WRONG_PASSWORD,
+            },
+            bearer(accessToken),
+        );
+        const { error } = invalid.json<IErrorResponse>();
+
+        expectError(invalid, 400, "VALIDATION_ERROR");
+        expect(log).toContain(error.traceId);
+        expect(log).toContain(`"route":"${AuthPath}/login"`);
+        for (const secret of [PASSWORD, WRONG_PASSWORD, accessToken, refreshToken, user.password_hash, sid]) {
+            expect(log).not.toContain(secret);
+            expect(invalid.body).not.toContain(secret);
+        }
+    });
+});

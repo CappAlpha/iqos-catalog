@@ -1,6 +1,7 @@
 import {
     AccessJwtAdapter,
     Argon2idPasswordAdapter,
+    AuthService,
     CredentialsService,
     loadCommonPasswordCheck,
     refreshTokenCodec,
@@ -16,13 +17,15 @@ import type { IUserRepository } from "#src/users/index";
 import { SqliteUserRepository } from "#src/users/infrastructure/index";
 import fastifyCors from "@fastify/cors";
 import fastifyRateLimit from "@fastify/rate-limit";
-import fastify, { LogController } from "fastify";
+import fastify, { LogController, type FastifyLoggerOptions } from "fastify";
 import { randomBytes, randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 
-export async function buildApp(env?: NodeJS.ProcessEnv) {
+export async function buildApp(env?: NodeJS.ProcessEnv, logStream?: FastifyLoggerOptions["stream"]) {
+    const logger = { redact: ["err", "req"] };
+
     const app = fastify({
-        logger: { redact: ["err", "req"] },
+        logger: logStream ? { ...logger, stream: logStream } : logger,
         logController: new LogController({ disableRequestLogging: true, requestIdLogLabel: "traceId" }),
         requestIdHeader: false,
         genReqId: () => randomUUID(),
@@ -76,6 +79,7 @@ export async function buildApp(env?: NodeJS.ProcessEnv) {
             now: () => new Date(),
             newUserId: randomUUID,
         });
+        const auth = new AuthService(credentials, sessionRepository, sessions);
 
         registerHttpErrors(app);
         app.addHook("onResponse", (request, reply, done) => {
@@ -130,7 +134,8 @@ export async function buildApp(env?: NodeJS.ProcessEnv) {
         );
         app.register(catalogRoutes, { prefix: "/api", catalog });
 
-        return { app, config, catalog, database, users, credentials, sessions };
+        // Mount the auth routes on the listening server once the Web and Android transport protections are in place.
+        return { app, config, catalog, database, users, credentials, sessions, auth };
     } catch (error) {
         await app.close();
         throw error;

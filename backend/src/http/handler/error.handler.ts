@@ -30,6 +30,7 @@ export function handleHttpError(error: unknown, request: FastifyRequest, reply: 
 }
 
 export function sendHttpError(status: keyof typeof HttpErrors, request: FastifyRequest, reply: FastifyReply) {
+    reply.header("Cache-Control", "no-store");
     return reply.code(status).send({ error: { ...HttpErrors[status], traceId: request.id } });
 }
 

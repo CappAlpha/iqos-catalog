@@ -1,5 +1,6 @@
 import type {
     IRefreshGeneration,
+    IRegistrationRepository,
     ISessionRepository,
     ISessionTransaction,
 } from "#src/auth/application/interface/session-repository.interface";
@@ -10,6 +11,8 @@ import type {
     TSessionRevokeReason,
 } from "#src/auth/domain/type/session.type";
 import { getSqliteError } from "#src/shared/database/index";
+import type { IUserRegistrationRepository } from "#src/users/index";
+import { SqliteUserRepository } from "#src/users/infrastructure/index";
 import type { Knex } from "knex";
 import { setTimeout as pause } from "node:timers/promises";
 
@@ -91,14 +94,16 @@ class SqliteSessionTransaction implements ISessionTransaction {
         const row = await selectSessions(this.database)
             .join("refresh_tokens", "refresh_tokens.session_id", "sessions.id")
             .where("refresh_tokens.token_hash", hash)
-            .first<ISessionRow & Pick<IRefreshRow, "used_at" | "expires_at">>(
+            .first<ISessionRow & Pick<IRefreshRow, "used_at" | "expires_at"> & { username: string }>(
                 "refresh_tokens.used_at",
                 "refresh_tokens.expires_at",
+                "users.username",
             );
         if (!row) return null;
 
         return {
             session: toSession(row),
+            user: { id: row.user_id, username: row.username },
             usedAt: row.used_at === null ? null : Date.parse(row.used_at),
             expiresAt: Date.parse(row.expires_at),
         };
@@ -149,7 +154,7 @@ class SqliteSessionTransaction implements ISessionTransaction {
     }
 }
 
-export class SqliteSessionRepository implements ISessionRepository {
+export class SqliteSessionRepository implements ISessionRepository, IRegistrationRepository {
     private readonly database: Knex;
 
     public constructor(database: Knex) {
@@ -160,7 +165,19 @@ export class SqliteSessionRepository implements ISessionRepository {
         return findSession(this.database, identity);
     }
 
-    public async write<T>(operation: (transaction: ISessionTransaction) => Promise<T>): Promise<T> {
+    public write<T>(operation: (transaction: ISessionTransaction) => Promise<T>): Promise<T> {
+        return this.writeTransaction((transaction) => operation(new SqliteSessionTransaction(transaction)));
+    }
+
+    public writeRegistration<T>(
+        operation: (users: IUserRegistrationRepository, sessions: Pick<ISessionTransaction, "create">) => Promise<T>,
+    ): Promise<T> {
+        return this.writeTransaction((transaction) =>
+            operation(new SqliteUserRepository(transaction), new SqliteSessionTransaction(transaction)),
+        );
+    }
+
+    private async writeTransaction<T>(operation: (transaction: Knex.Transaction) => Promise<T>): Promise<T> {
         for (let attempt = 1; ; attempt++) {
             let hasWriteLock = false;
             try {
@@ -168,7 +185,7 @@ export class SqliteSessionRepository implements ISessionRepository {
                     // SQLite must acquire the writer lock before the first read, even across server processes.
                     await transaction.raw("UPDATE sessions SET id = id WHERE 0");
                     hasWriteLock = true;
-                    return operation(new SqliteSessionTransaction(transaction));
+                    return operation(transaction);
                 });
             } catch (error) {
                 const code = getSqliteError(error)?.code;

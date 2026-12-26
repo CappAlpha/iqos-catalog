@@ -1,19 +1,16 @@
 import { MAX_ACCESS_TOKEN_LENGTH } from "#src/auth/application/interface/session-tokens.interface";
 import type { SessionService } from "#src/auth/application/service/session.service";
+import { sendAuthError } from "#src/auth/presentation/handler/auth-error.handler";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 const BearerPattern = /^Bearer +([A-Za-z0-9_.-]+)$/iu;
 
 const AccessErrors = {
-    "auth-required": { status: 401, code: "AUTH_REQUIRED", message: "An access token is required" },
-    "invalid-access": { status: 401, code: "INVALID_ACCESS", message: "The access token is invalid" },
-    "access-expired": { status: 401, code: "ACCESS_EXPIRED", message: "The access token has expired" },
-    "invalid-session": { status: 401, code: "SESSION_INVALID", message: "The session is invalid" },
-    "database-unavailable": {
-        status: 503,
-        code: "DATABASE_UNAVAILABLE",
-        message: "The database is temporarily unavailable",
-    },
+    "auth-required": "AUTH_REQUIRED",
+    "invalid-access": "INVALID_ACCESS",
+    "access-expired": "ACCESS_EXPIRED",
+    "invalid-session": "SESSION_INVALID",
+    "database-unavailable": "DATABASE_UNAVAILABLE",
 } as const;
 
 export async function authenticateAccess(request: FastifyRequest, reply: FastifyReply, sessions: SessionService) {
@@ -43,8 +40,7 @@ export async function authenticateAccess(request: FastifyRequest, reply: Fastify
         }
     }
 
-    const { status, code, message } = AccessErrors[rejection];
-    if (status === 401) reply.header("WWW-Authenticate", "Bearer");
-    reply.code(status).send({ error: { code, message, traceId: request.id } });
+    if (rejection !== "database-unavailable") reply.header("WWW-Authenticate", "Bearer");
+    sendAuthError(AccessErrors[rejection], request, reply);
     return null;
 }
