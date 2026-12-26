@@ -19,6 +19,7 @@ import { SqliteAuthorizationRepository } from "#src/authorization/infrastructure
 import { CatalogService, catalogRoutes, createFileFeedSource, createRemoteFeedSource } from "#src/catalog/index";
 import { registerConfig } from "#src/config/env.config";
 import { handleHttpError, healthRoutes, registerHttpErrors } from "#src/http/index";
+import { OrdersService, ordersRoutes, SqliteOrderAccess } from "#src/orders/index";
 import {
     assertDatabaseSchema,
     createDatabase,
@@ -184,6 +185,13 @@ export async function buildApp(env?: NodeJS.ProcessEnv, logStream?: FastifyLogge
         app.register(catalogRoutes, { prefix: "/api", catalog });
 
         app.register(authRoutes, { prefix: AUTH_PREFIX, auth, sessions, users, webOrigins, sameSite });
+        const orders = new OrdersService({
+            access: new SqliteOrderAccess(database, sessions),
+            catalog,
+            now: () => new Date(),
+            newOrderId: randomUUID,
+        });
+        app.register(ordersRoutes, { prefix: "/api", orders, requirePermission });
         return {
             app,
             config,

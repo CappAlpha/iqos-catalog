@@ -6,6 +6,7 @@ import type {
 } from "#src/orders/application/interface/order-repository.interface";
 import { OrderStorageBusyError } from "#src/orders/application/type/order-storage-error.type";
 import type { IOrder } from "#src/orders/domain/type/order.type";
+import { isValidOrderPage } from "#src/orders/domain/util/order-request.util";
 import { OrderItemModel } from "#src/orders/infrastructure/model/order-item.model";
 import { OrderModel } from "#src/orders/infrastructure/model/order.model";
 import { getSqliteError, isSqliteUniqueConstraint } from "#src/shared/database/index";
@@ -28,7 +29,7 @@ function toOrder(row: OrderModel): IOrder {
     };
 }
 
-function selectOrders(transaction: Knex.Transaction) {
+function selectOrders(transaction: Knex) {
     return OrderModel.query(transaction)
         .withGraphFetched("items")
         .modifyGraph("items", (query) => {
@@ -102,11 +103,8 @@ export class SqliteOrderRepository implements IOrderRepository {
     }
 
     public async listPage(userId: string, page: number, limit: number): Promise<IOrderPage> {
+        if (!isValidOrderPage(page, limit)) throw new RangeError("Invalid order page, limit or offset");
         const offset = (page - 1) * limit;
-        if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 50) {
-            throw new RangeError("Invalid order page or limit");
-        }
-        if (!Number.isSafeInteger(offset)) throw new RangeError("Order page offset exceeds the safe integer range");
 
         return this.inTransaction(async (transaction) => {
             const count = await transaction(OrderModel.tableName)
@@ -126,8 +124,9 @@ export class SqliteOrderRepository implements IOrderRepository {
         });
     }
 
-    private async inTransaction<T>(operation: (transaction: Knex.Transaction) => Promise<T>): Promise<T> {
+    private async inTransaction<T>(operation: (transaction: Knex) => Promise<T>): Promise<T> {
         try {
+            if (this.database.isTransaction) return await operation(this.database);
             return await this.database.transaction(operation);
         } catch (error) {
             const code = getSqliteError(error)?.code;

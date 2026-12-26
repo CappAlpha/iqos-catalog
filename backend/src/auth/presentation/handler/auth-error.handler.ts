@@ -1,6 +1,6 @@
 import { PasswordHasherBusyError } from "#src/auth/infrastructure/adapter/argon2id-password.adapter";
 import { handleHttpError, sendHttpError } from "#src/http/index";
-import { getSqliteError } from "#src/shared/database/index";
+import { isSqliteUnavailable } from "#src/shared/database/index";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 const AuthErrors = {
@@ -16,9 +16,6 @@ const AuthErrors = {
     DATABASE_UNAVAILABLE: { status: 503, message: "The database is temporarily unavailable" },
 } as const;
 
-const DatabaseUnavailablePattern =
-    /^SQLITE_(?:BUSY|LOCKED|CANTOPEN|IOERR|READONLY|FULL|CORRUPT|NOTADB|PROTOCOL)(?:_|$)/u;
-
 export function sendAuthError(code: keyof typeof AuthErrors, request: FastifyRequest, reply: FastifyReply) {
     const { status, message } = AuthErrors[code];
     return reply.code(status).send({ error: { code, message, traceId: request.id } });
@@ -32,9 +29,7 @@ export function sendAuthRateLimit(retryAfter: number, request: FastifyRequest, r
 export function handleAuthError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
     if (error instanceof PasswordHasherBusyError) return sendAuthRateLimit(1, request, reply);
 
-    const code = getSqliteError(error)?.code;
-    const isPoolTimeout = error instanceof Error && error.name === "KnexTimeoutError";
-    if (isPoolTimeout || (code && DatabaseUnavailablePattern.test(code))) {
+    if (isSqliteUnavailable(error)) {
         return sendAuthError("DATABASE_UNAVAILABLE", request, reply);
     }
 
