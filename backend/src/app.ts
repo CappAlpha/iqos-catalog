@@ -1,8 +1,11 @@
 import {
     AccessJwtAdapter,
     Argon2idPasswordAdapter,
+    AUTH_PREFIX,
     AuthService,
+    authRoutes,
     CredentialsService,
+    getAuthPathChannel,
     loadCommonPasswordCheck,
     refreshTokenCodec,
     SessionService,
@@ -23,6 +26,7 @@ import { access } from "node:fs/promises";
 
 export async function buildApp(env?: NodeJS.ProcessEnv, logStream?: FastifyLoggerOptions["stream"]) {
     const logger = { redact: ["err", "req"] };
+    let trustLoopbackProxy = false;
 
     const app = fastify({
         logger: logStream ? { ...logger, stream: logStream } : logger,
@@ -32,11 +36,14 @@ export async function buildApp(env?: NodeJS.ProcessEnv, logStream?: FastifyLogge
         frameworkErrors: handleHttpError,
         bodyLimit: 128 * 1024,
         requestTimeout: 30_000,
+        trustProxy: (address, hop) => trustLoopbackProxy && hop === 0 && (address === "127.0.0.1" || address === "::1"),
         ajv: { customOptions: { coerceTypes: false, removeAdditional: false, useDefaults: false } },
     });
 
     try {
         const config = await registerConfig(app, env);
+        const { webOrigins, sameSite } = config.authTransport;
+        trustLoopbackProxy = config.authTransport.trustLoopbackProxy;
         app.log.level = config.logLevel;
 
         try {
@@ -96,6 +103,7 @@ export async function buildApp(env?: NodeJS.ProcessEnv, logStream?: FastifyLogge
             done();
         });
 
+        const corsOrigins = [...new Set([...config.corsOrigins, ...webOrigins])];
         app.register(fastifyCors, {
             delegator: (request, done) => {
                 const { origin, "access-control-request-method": method } = request.headers;
@@ -104,11 +112,26 @@ export async function buildApp(env?: NodeJS.ProcessEnv, logStream?: FastifyLogge
                     return;
                 }
 
+                const channel = getAuthPathChannel(request.url);
+                if (channel === "native") {
+                    done(null, { origin: false });
+                    return;
+                }
+                if (channel === "web") {
+                    done(null, {
+                        origin: webOrigins,
+                        methods: ["POST"],
+                        allowedHeaders: ["Content-Type", "X-Catalog-CSRF"],
+                        credentials: origin !== undefined && webOrigins.includes(origin),
+                        exposedHeaders: ["Retry-After"],
+                    });
+                    return;
+                }
+
                 done(null, {
-                    origin: config.corsOrigins,
+                    origin: corsOrigins,
                     methods: ["GET", "HEAD", "POST"],
-                    allowedHeaders: ["Content-Type"],
-                    credentials: false,
+                    allowedHeaders: ["Content-Type", "Authorization"],
                 });
             },
         });
@@ -134,7 +157,7 @@ export async function buildApp(env?: NodeJS.ProcessEnv, logStream?: FastifyLogge
         );
         app.register(catalogRoutes, { prefix: "/api", catalog });
 
-        // Mount the auth routes on the listening server once the Web and Android transport protections are in place.
+        app.register(authRoutes, { prefix: AUTH_PREFIX, auth, sessions, users, webOrigins, sameSite });
         return { app, config, catalog, database, users, credentials, sessions, auth };
     } catch (error) {
         await app.close();

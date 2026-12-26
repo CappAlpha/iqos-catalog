@@ -62,6 +62,7 @@ export const NativeTokenResponseSchema = {
 export const AuthErrorResponses = {
     400: ErrorSchema,
     401: ErrorSchema,
+    403: ErrorSchema,
     409: ErrorSchema,
     413: ErrorSchema,
     415: ErrorSchema,

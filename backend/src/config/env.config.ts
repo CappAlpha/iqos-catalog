@@ -29,6 +29,9 @@ const EnvironmentSchema = {
         FEED_MAX_BYTES: { type: "integer", minimum: 1, maximum: 32 * 1024 * 1024, default: 2 * 1024 * 1024 },
         SQLITE_PATH: { type: "string", minLength: 1, default: DEFAULT_SQLITE_PATH },
         CORS_ORIGINS: { type: "string", default: "" },
+        AUTH_WEB_ORIGINS: { type: "string", default: "" },
+        AUTH_WEB_COOKIE_SAME_SITE: { type: "string", enum: ["Strict", "None"], default: "Strict" },
+        AUTH_TRUST_LOOPBACK_PROXY: { type: "boolean", default: false },
         AUTH_ISSUER: { type: "string", minLength: 1, maxLength: 256 },
         AUTH_AUDIENCE: { type: "string", minLength: 1, maxLength: 256 },
         AUTH_ACTIVE_KID: { type: "string", minLength: 1, maxLength: 64 },
@@ -52,6 +55,9 @@ interface IEnvironment {
     FEED_MAX_BYTES: number;
     SQLITE_PATH: string;
     CORS_ORIGINS: string;
+    AUTH_WEB_ORIGINS: string;
+    AUTH_WEB_COOKIE_SAME_SITE: "Strict" | "None";
+    AUTH_TRUST_LOOPBACK_PROXY: boolean;
     AUTH_ISSUER: string;
     AUTH_AUDIENCE: string;
     AUTH_ACTIVE_KID: string;
@@ -69,18 +75,34 @@ export function resolveSqlitePath(value = DEFAULT_SQLITE_PATH): string {
     return resolve(PACKAGE_ROOT, value);
 }
 
-function parseCorsOrigins(value: string): string[] {
+function parseCorsOrigins(value: string, setting: "CORS_ORIGINS" | "AUTH_WEB_ORIGINS"): string[] {
     if (!value.trim()) return [];
 
+    const allowsHttp = setting === "CORS_ORIGINS";
     const origins = value.split(",").map((origin) => origin.trim());
     for (const origin of origins) {
         const url = URL.parse(origin);
-        if (!url || (url.protocol !== "http:" && url.protocol !== "https:") || url.origin !== origin) {
-            throw new EnvironmentConfigError("CORS_ORIGINS must contain HTTP(S) origins without paths");
+        const isAllowedProtocol = url?.protocol === "https:" || (allowsHttp && url?.protocol === "http:");
+        if (!isAllowedProtocol || url?.origin !== origin) {
+            const protocols = allowsHttp ? "HTTP(S)" : "HTTPS";
+            throw new EnvironmentConfigError(`${setting} must contain ${protocols} origins without paths`);
         }
     }
 
     return [...new Set(origins)];
+}
+
+function parseAuthTransport(values: IEnvironment) {
+    const trustLoopbackProxy = values.AUTH_TRUST_LOOPBACK_PROXY;
+    if (trustLoopbackProxy && values.HOST !== "127.0.0.1" && values.HOST !== "::1") {
+        throw new EnvironmentConfigError("AUTH_TRUST_LOOPBACK_PROXY requires HOST to be 127.0.0.1 or ::1");
+    }
+
+    return {
+        trustLoopbackProxy,
+        webOrigins: parseCorsOrigins(values.AUTH_WEB_ORIGINS, "AUTH_WEB_ORIGINS"),
+        sameSite: values.AUTH_WEB_COOKIE_SAME_SITE,
+    };
 }
 
 function parseFeedUrl(value: string | undefined): string {
@@ -183,8 +205,9 @@ export async function registerConfig(app: FastifyInstance, env: NodeJS.ProcessEn
         port: values.PORT,
         nodeEnv: values.NODE_ENV,
         logLevel: values.LOG_LEVEL,
-        corsOrigins: parseCorsOrigins(values.CORS_ORIGINS),
+        corsOrigins: parseCorsOrigins(values.CORS_ORIGINS, "CORS_ORIGINS"),
         auth: parseAuthConfig(values),
+        authTransport: parseAuthTransport(values),
         catalog: {
             source,
             feedFile: resolve(PACKAGE_ROOT, values.FEED_FILE),

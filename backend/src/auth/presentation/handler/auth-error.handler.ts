@@ -9,6 +9,8 @@ const AuthErrors = {
     ACCESS_EXPIRED: { status: 401, message: "The access token has expired" },
     SESSION_INVALID: { status: 401, message: "The session is invalid" },
     INVALID_CREDENTIALS: { status: 401, message: "The username or password is invalid" },
+    HTTPS_REQUIRED: { status: 403, message: "This operation requires HTTPS" },
+    ORIGIN_FORBIDDEN: { status: 403, message: "The request origin or CSRF header is not allowed" },
     REGISTRATION_UNAVAILABLE: { status: 409, message: "Registration is unavailable for this username" },
     DATABASE_UNAVAILABLE: { status: 503, message: "The database is temporarily unavailable" },
 } as const;

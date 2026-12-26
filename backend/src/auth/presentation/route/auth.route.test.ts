@@ -1,5 +1,5 @@
 import { buildApp } from "#src/app";
-import { AccessJwtAdapter, authRoutes, refreshTokenCodec } from "#src/auth/index";
+import { AccessJwtAdapter, refreshTokenCodec } from "#src/auth/index";
 import { createAuthEnv } from "#src/config/testing/auth-env.fixture";
 import { createTemporaryDatabase } from "#src/shared/database/testing/temporary-database.fixture";
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from "fastify";
@@ -12,6 +12,10 @@ const WRONG_PASSWORD = "Another credential 2Mb";
 const CookieName = "__Host-iqos_refresh";
 const AuthPath = "/api/auth";
 const NativePath = "/api/auth/native";
+const WebOrigin = "https://client.example";
+const GeneralOrigin = "https://general.example";
+const WebHeaders = { origin: WebOrigin, "x-catalog-csrf": "1" };
+const ProxyHttps = { "x-forwarded-proto": "https" };
 
 interface ITokens {
     user: { id: string; username: string };
@@ -56,9 +60,7 @@ describe("HTTP API аккаунта", () => {
     let app: FastifyInstance;
     let log: string;
 
-    beforeEach(async () => {
-        fixture = await createTemporaryDatabase();
-        await fixture.database.migrate.latest();
+    async function startApp(env?: NodeJS.ProcessEnv) {
         const stream = new PassThrough().setEncoding("utf8");
         log = "";
         stream.on("data", (chunk: string) => {
@@ -72,12 +74,20 @@ describe("HTTP API аккаунта", () => {
                 CATALOG_MODE: "local",
                 FEED_FILE: "assets/feed/missing-auth-test-fixture.xml",
                 SQLITE_PATH: fixture.filename,
+                AUTH_WEB_ORIGINS: WebOrigin,
+                AUTH_TRUST_LOOPBACK_PROXY: "true",
+                CORS_ORIGINS: GeneralOrigin,
+                ...env,
             },
             stream,
         );
         ({ app } = built);
-        const { auth, sessions, users } = built;
-        app.register(authRoutes, { prefix: AuthPath, auth, sessions, users });
+    }
+
+    beforeEach(async () => {
+        fixture = await createTemporaryDatabase();
+        await fixture.database.migrate.latest();
+        await startApp();
     });
 
     afterEach(async () => {
@@ -89,13 +99,191 @@ describe("HTTP API аккаунта", () => {
     });
 
     function post(url: string, payload: NonNullable<InjectOptions["payload"]>, headers?: InjectOptions["headers"]) {
+        const usesWebTransport = !url.startsWith(NativePath) && url !== `${AuthPath}/logout-all`;
         return app.inject({
             method: "POST",
             url,
-            headers: { "content-type": "application/json", ...headers },
+            headers: {
+                ...ProxyHttps,
+                "content-type": "application/json",
+                ...(usesWebTransport ? WebHeaders : {}),
+                ...headers,
+            },
             payload,
         });
     }
+
+    function me(headers: InjectOptions["headers"]) {
+        return app.inject({ url: `${AuthPath}/me`, headers: { ...ProxyHttps, ...headers } });
+    }
+
+    it("разрешает preflight с cookie только для доверенного Web-origin", async () => {
+        function preflight(path: string, origin: string, method: "POST" | "GET" = "POST") {
+            return app.inject({
+                method: "OPTIONS",
+                url: path,
+                headers: {
+                    ...ProxyHttps,
+                    origin,
+                    "access-control-request-method": method,
+                    "access-control-request-headers":
+                        method === "GET" ? "authorization" : "content-type, x-catalog-csrf",
+                },
+            });
+        }
+
+        for (const action of ["register", "login", "refresh", "logout"]) {
+            const path = `${AuthPath}/${action}`;
+            const allowed = await preflight(path, WebOrigin);
+            expect(allowed.statusCode).toBe(204);
+            expect(allowed.headers).toMatchObject({
+                "access-control-allow-origin": WebOrigin,
+                "access-control-allow-credentials": "true",
+                "access-control-allow-methods": "POST",
+                "access-control-allow-headers": "Content-Type, X-Catalog-CSRF",
+                vary: "Origin",
+            });
+            expect(allowed.headers["set-cookie"]).toBeUndefined();
+
+            for (const origin of [GeneralOrigin, "https://other.example", "null"]) {
+                const denied = await preflight(path, origin);
+                expect(denied.headers["access-control-allow-origin"]).toBeUndefined();
+                expect(denied.headers["access-control-allow-credentials"]).toBeUndefined();
+                expect(denied.headers["set-cookie"]).toBeUndefined();
+                expect(denied.headers.vary).toBe("Origin");
+            }
+
+            const native = await preflight(`${NativePath}/${action}`, WebOrigin);
+            expect(native.statusCode).toBe(404);
+            expect(native.headers["access-control-allow-origin"]).toBeUndefined();
+            expect(native.headers["access-control-allow-credentials"]).toBeUndefined();
+            expect(native.headers["access-control-allow-headers"]).toBeUndefined();
+        }
+
+        const shared = await preflight(`${AuthPath}/me`, WebOrigin, "GET");
+        expect(shared.statusCode).toBe(204);
+        expect(shared.headers["access-control-allow-origin"]).toBe(WebOrigin);
+        expect(shared.headers["access-control-allow-headers"]).toBe("Content-Type, Authorization");
+        expect(shared.headers["access-control-allow-credentials"]).toBeUndefined();
+        expect(await fixture.database("sessions").select("id")).toEqual([]);
+    });
+
+    it("до проверки учётных данных отклоняет HTTP и заголовки от непрямого или недоверенного прокси", async () => {
+        for (const [remoteAddress, forwardedProtocol] of [
+            ["127.0.0.1", "http"],
+            ["127.0.0.1", "http, https"],
+            ["192.0.2.10", "https"],
+        ] as const) {
+            const rejected = await app.inject({
+                method: "POST",
+                url: `${NativePath}/register`,
+                remoteAddress,
+                headers: { "x-forwarded-proto": forwardedProtocol },
+                payload: { username: "Buyer", password: PASSWORD },
+            });
+            expectError(rejected, 403, "HTTPS_REQUIRED");
+            expect(rejected.headers["set-cookie"]).toBeUndefined();
+            expect(rejected.headers.location).toBeUndefined();
+        }
+
+        expect(await fixture.database("users").select("id")).toEqual([]);
+    });
+
+    it("отклоняет Web-запросы без доверенного Origin, заголовка CSRF или JSON", async () => {
+        const rejectedHeaders = [
+            { "x-catalog-csrf": "1" },
+            { ...WebHeaders, origin: "null" },
+            { ...WebHeaders, origin: GeneralOrigin },
+            { ...WebHeaders, origin: `${WebOrigin}.other.example` },
+            { origin: WebOrigin },
+            { ...WebHeaders, "x-catalog-csrf": "0" },
+        ];
+        for (const action of ["register", "login", "refresh", "logout"]) {
+            for (const headers of rejectedHeaders) {
+                const rejected = await app.inject({
+                    method: "POST",
+                    url: `${AuthPath}/${action}`,
+                    headers: { ...ProxyHttps, ...headers },
+                    payload: {},
+                });
+                expectError(rejected, 403, "ORIGIN_FORBIDDEN");
+                expect(rejected.headers["set-cookie"]).toBeUndefined();
+            }
+
+            const form = await post(`${AuthPath}/${action}`, "username=buyer", {
+                "content-type": "application/x-www-form-urlencoded",
+            });
+            expectError(form, 415, "UNSUPPORTED_MEDIA_TYPE");
+            expect(form.headers["set-cookie"]).toBeUndefined();
+        }
+        expect(await fixture.database("users").select("id")).toEqual([]);
+    });
+
+    it("отклоняет Origin и любой Cookie на нативных маршрутах", async () => {
+        for (const action of ["register", "login", "refresh", "logout"]) {
+            const path = `${NativePath}/${action}`;
+            const payload = { refreshToken: refreshTokenCodec.generate() };
+            const browser = await post(path, payload, { origin: WebOrigin });
+            expectError(browser, 403, "ORIGIN_FORBIDDEN");
+            expect(browser.headers["access-control-allow-origin"]).toBeUndefined();
+            expect(browser.headers["set-cookie"]).toBeUndefined();
+            expectError(await post(path, payload, { origin: "null" }), 403, "ORIGIN_FORBIDDEN");
+            expectError(await post(path, payload, { cookie: "other=value" }), 400, "VALIDATION_ERROR");
+        }
+    });
+
+    it("отклоняет смешение тела и cookie и сохраняет сессии при попытке обмена в чужом канале", async () => {
+        const web = await post(`${AuthPath}/register`, { username: "Buyer", password: PASSWORD });
+        const webCookie = readCookie(web);
+        const webToken = webCookie.slice(CookieName.length + 1);
+        const native = await post(`${NativePath}/login`, { username: "Buyer", password: PASSWORD });
+        const { refreshToken: nativeToken } = native.json<INativeTokens>();
+        const nativeCookie = `${CookieName}=${nativeToken}`;
+
+        const mixedWeb = await post(`${AuthPath}/refresh`, { refreshToken: nativeToken }, { cookie: webCookie });
+        const mixedNative = await post(`${NativePath}/refresh`, { refreshToken: nativeToken }, { cookie: webCookie });
+        const duplicate = await post(`${AuthPath}/refresh`, {}, { cookie: `${webCookie}; ${webCookie}` });
+        for (const rejected of [mixedWeb, mixedNative, duplicate]) {
+            expectError(rejected, 400, "VALIDATION_ERROR");
+            expect(rejected.headers["set-cookie"]).toBeUndefined();
+        }
+        const asNative = await post(`${NativePath}/refresh`, { refreshToken: webToken });
+        const asWeb = await post(`${AuthPath}/refresh`, {}, { cookie: nativeCookie });
+        expectError(asNative, 401, "SESSION_INVALID");
+        expectError(asWeb, 401, "SESSION_INVALID");
+        expect(asNative.headers["set-cookie"]).toBeUndefined();
+        expect(asWeb.headers["set-cookie"]).toBeUndefined();
+
+        expect((await post(`${NativePath}/logout`, { refreshToken: webToken })).statusCode).toBe(204);
+        expect((await post(`${AuthPath}/logout`, {}, { cookie: nativeCookie })).statusCode).toBe(204);
+        expect(await fixture.database("refresh_tokens").pluck("used_at")).toEqual([null, null]);
+        expect((await post(`${AuthPath}/refresh`, {}, { cookie: webCookie })).statusCode).toBe(200);
+        expect((await post(`${NativePath}/refresh`, { refreshToken: nativeToken })).statusCode).toBe(200);
+    });
+
+    it("выдаёт и удаляет Secure cookie в явно настроенном режиме SameSite=None", async () => {
+        await app.close();
+        await startApp({
+            AUTH_WEB_COOKIE_SAME_SITE: "None",
+            AUTH_ABSOLUTE_TTL_SECONDS: "1200",
+            AUTH_IDLE_TTL_SECONDS: "900",
+            AUTH_ACCESS_TTL_SECONDS: "60",
+        });
+
+        const registered = await post(`${AuthPath}/register`, { username: "Buyer", password: PASSWORD });
+        const header = registered.headers["set-cookie"];
+        expect(registered.statusCode).toBe(201);
+        if (typeof header !== "string") throw new Error("Expected one refresh cookie");
+        const [cookie, age, ...attributes] = header.split("; ");
+        expect(cookie).toMatch(/^__Host-iqos_refresh=[\w-]+$/u);
+        expect(Number(age?.replace("Max-Age=", ""))).toBeGreaterThan(0);
+        expect(Number(age?.replace("Max-Age=", ""))).toBeLessThanOrEqual(900);
+        expect(attributes).toEqual(["Path=/", "HttpOnly", "Secure", "SameSite=None"]);
+
+        const logout = await post(`${AuthPath}/logout`, {}, { cookie });
+        expect(logout.statusCode).toBe(204);
+        expect(logout.headers["set-cookie"]).toBe(`${CookieName}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=None`);
+    });
 
     it("регистрирует аккаунт и сохраняет сессию Web, выдаёт профиль и ротирует cookie", async () => {
         const registered = await post(`${AuthPath}/register`, { username: " MiX.ed_7 ", password: PASSWORD });
@@ -105,7 +293,7 @@ describe("HTTP API аккаунта", () => {
         const first = registered.json<ITokens>();
         const firstCookie = readCookie(registered);
 
-        const me = await app.inject({ url: `${AuthPath}/me`, headers: bearer(first.accessToken) });
+        const profile = await me(bearer(first.accessToken));
         const refreshed = await post(`${AuthPath}/refresh`, {}, { cookie: firstCookie });
         const next = refreshed.json<ITokens>();
         const claims = decodeJwt(first.accessToken);
@@ -118,9 +306,9 @@ describe("HTTP API аккаунта", () => {
         });
         expect(first.expiresIn).toBeLessThanOrEqual(built.config.auth.accessTtlSeconds);
         expect(first.expiresIn).toBeGreaterThan(0);
-        expect(me.statusCode).toBe(200);
-        expect(me.headers["cache-control"]).toBe("no-store");
-        expect(me.json()).toEqual({ user: first.user });
+        expect(profile.statusCode).toBe(200);
+        expect(profile.headers["cache-control"]).toBe("no-store");
+        expect(profile.json()).toEqual({ user: first.user });
         expect(refreshed.statusCode).toBe(200);
         expect(refreshed.headers["cache-control"]).toBe("no-store");
         expect(next).toEqual({ ...first, accessToken: next.accessToken, expiresIn: next.expiresIn });
@@ -165,15 +353,14 @@ describe("HTTP API аккаунта", () => {
         expect(logout.body).toBe("");
         expect(logout.headers["cache-control"]).toBe("no-store");
         for (const token of [first.accessToken, second.accessToken, newNative.accessToken]) {
-            const me = await app.inject({ url: `${AuthPath}/me`, headers: bearer(token) });
-            expectError(me, 401, "SESSION_INVALID");
+            expectError(await me(bearer(token)), 401, "SESSION_INVALID");
         }
         expectError(
             await post(`${NativePath}/refresh`, { refreshToken: newNative.refreshToken }),
             401,
             "SESSION_INVALID",
         );
-        const otherMe = await app.inject({ url: `${AuthPath}/me`, headers: bearer(otherTokens.accessToken) });
+        const otherMe = await me(bearer(otherTokens.accessToken));
         expect(otherMe.statusCode).toBe(200);
         expect(otherMe.json()).toEqual({ user: otherTokens.user });
     });
@@ -233,7 +420,11 @@ describe("HTTP API аккаунта", () => {
             const response = await app.inject({
                 method: "POST",
                 url: count % 2 ? `${NativePath}/login` : `${AuthPath}/login`,
-                remoteAddress: `192.0.2.${count + 1}`,
+                headers: {
+                    ...ProxyHttps,
+                    ...(count % 2 ? {} : WebHeaders),
+                    "x-forwarded-for": `192.0.2.${count + 1}`,
+                },
                 payload: { username: count % 2 ? " MissING " : "missing", password: WRONG_PASSWORD },
             });
 
@@ -245,12 +436,12 @@ describe("HTTP API аккаунта", () => {
         }
     });
 
-    it("ограничивает регистрацию по адресу соединения и учитывает refresh отдельно", async () => {
+    it("ограничивает регистрацию по адресу клиента за прокси и учитывает refresh отдельно", async () => {
         for (let count = 0; count <= 5; count++) {
             const response = await post(
                 `${AuthPath}/register`,
                 { username: `buyer${count}`, password: "short" },
-                { "x-forwarded-for": `192.0.2.${count + 1}` },
+                { "x-forwarded-for": `192.0.2.${count + 1}, 192.0.2.100` },
             );
 
             if (count < 5) expectError(response, 400, "VALIDATION_ERROR");
@@ -312,14 +503,14 @@ describe("HTTP API аккаунта", () => {
             expiresAt,
         });
 
-        const meExpired = await app.inject({ url: `${AuthPath}/me`, headers: bearer(expired) });
-        const meMissing = await app.inject({ url: `${AuthPath}/me`, headers: { cookie } });
-        const meInvalid = await app.inject({ url: `${AuthPath}/me`, headers: bearer("invalid") });
+        const meExpired = await me(bearer(expired));
+        const meMissing = await me({ cookie });
+        const meInvalid = await me(bearer("invalid"));
         const logout = await post(`${AuthPath}/logout`, {}, { cookie, ...bearer(expired) });
         const repeat = await post(`${AuthPath}/logout`, {}, { cookie });
         const noCookie = await post(`${AuthPath}/logout`, {});
         const unknown = await post(`${NativePath}/logout`, { refreshToken: refreshTokenCodec.generate() });
-        const meRevoked = await app.inject({ url: `${AuthPath}/me`, headers: bearer(accessToken) });
+        const meRevoked = await me(bearer(accessToken));
 
         expectError(meExpired, 401, "ACCESS_EXPIRED");
         expect(meExpired.headers["www-authenticate"]).toBe("Bearer");
@@ -344,12 +535,12 @@ describe("HTTP API аккаунта", () => {
 
         const repeated = await post(`${NativePath}/refresh`, { refreshToken: first.refreshToken });
         const current = await post(`${NativePath}/refresh`, { refreshToken: next.refreshToken });
-        const me = await app.inject({ url: `${AuthPath}/me`, headers: bearer(next.accessToken) });
+        const profile = await me(bearer(next.accessToken));
 
         expect(rotated.statusCode).toBe(200);
         expectError(repeated, 401, "SESSION_INVALID");
         expectError(current, 401, "SESSION_INVALID");
-        expectError(me, 401, "SESSION_INVALID");
+        expectError(profile, 401, "SESSION_INVALID");
     });
 
     it("отклоняет истёкший refresh и не помечает поколение использованным", async () => {
@@ -381,8 +572,8 @@ describe("HTTP API аккаунта", () => {
             await writer.rollback();
         }
 
-        const me = await app.inject({ url: `${AuthPath}/me`, headers: bearer(accessToken) });
-        expect(me.statusCode).toBe(200);
+        const profile = await me(bearer(accessToken));
+        expect(profile.statusCode).toBe(200);
     });
 
     it("пишет в журнал traceId и шаблон маршрута без секретов, тела и идентификатора сессии", async () => {

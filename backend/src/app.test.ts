@@ -136,7 +136,7 @@ describe("HTTP API", () => {
         expect(response.statusCode).toBe(204);
         expect(response.headers["access-control-allow-origin"]).toBe("https://client.example");
         expect(response.headers["access-control-allow-methods"]).toContain("POST");
-        expect(response.headers["access-control-allow-headers"]).toBe("Content-Type");
+        expect(response.headers["access-control-allow-headers"]).toBe("Content-Type, Authorization");
         expect(response.headers["access-control-allow-credentials"]).toBeUndefined();
         expect(unrelated.headers["access-control-allow-origin"]).toBeUndefined();
     });
@@ -164,7 +164,9 @@ describe("Жизненный цикл SQLite при запуске API", () => {
             const { app, database, users } = await buildApp(env);
             try {
                 expect((await app.inject("/api/health")).statusCode).toBe(200);
-                expect((await app.inject("/api/auth/me")).statusCode).toBe(404);
+                const auth = await app.inject({ url: "/api/auth/me", headers: { "x-forwarded-proto": "https" } });
+                expect(auth.statusCode).toBe(403);
+                expect(auth.json()).toMatchObject({ error: { code: "HTTPS_REQUIRED" } });
                 expect(await users.findById("unknown")).toBeNull();
             } finally {
                 await app.close();

@@ -29,6 +29,12 @@ Vitest uses [frontend/vitest.config.ts](frontend/vitest.config.ts) to run `front
 - Server startup requires `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_ACTIVE_KID`, and `AUTH_SIGNING_KEYS`. Supply the latter as a JSON array of objects with `kid` and `key` properties. Each key must be at least 32 cryptographically random bytes encoded in unpadded base64url. The active key ID must appear in the array.
 - Access, idle, and absolute lifetimes default to 900, 604800, and 2592000 seconds. Overrides must satisfy `0 < access < idle ≤ absolute ≤ 31536000`. See [the session plan](docs/backend/04-2-sessions.md) for key rotation and session expiry.
 
+### Backend auth transport
+
+- Set `AUTH_WEB_ORIGINS` to the comma-separated HTTPS origins trusted for Web sign-in. These origins also have access to shared routes through CORS. Use `CORS_ORIGINS` for additional origins that need shared routes.
+- `AUTH_WEB_COOKIE_SAME_SITE` defaults to `Strict`. Use `None` explicitly for a cross-site demonstration.
+- For the local HTTPS reverse proxy, set `AUTH_TRUST_LOOPBACK_PROXY=true` and bind Fastify to `127.0.0.1` or `::1`. The proxy must replace `X-Forwarded-Proto`, `X-Forwarded-For` and `X-Forwarded-Host` with verified request data. Keep the upstream listener private. See [the auth transport plan](docs/backend/04-4-auth-transport.md).
+
 ## CI & Publishing
 
 [The CI workflow](.github/workflows/ci.yml) runs `pnpm lint:all` → `pnpm knip` → `pnpm test` → `pnpm build` on pull requests targeting `main` and on pushes to `main`. Knip findings are informational (`continue-on-error`).

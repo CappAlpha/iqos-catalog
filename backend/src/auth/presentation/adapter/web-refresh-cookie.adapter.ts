@@ -2,7 +2,9 @@ import { REFRESH_TOKEN_LENGTH, RefreshTokenPattern } from "#src/auth/domain/util
 import type { FastifyReply } from "fastify";
 
 const COOKIE_NAME = "__Host-iqos_refresh";
-const COOKIE_ATTRIBUTES = "Path=/; HttpOnly; Secure; SameSite=Strict";
+const COOKIE_ATTRIBUTES = "Path=/; HttpOnly; Secure";
+
+export type TWebCookieSameSite = "Strict" | "None";
 
 export function readWebRefreshCookie(header: string | undefined): string | null | undefined {
     let token: string | undefined;
@@ -25,6 +27,9 @@ export function readWebRefreshCookie(header: string | undefined): string | null 
     return token;
 }
 
-export function setWebRefreshCookie(reply: FastifyReply, token: string, maxAge: number) {
-    reply.header("Set-Cookie", `${COOKIE_NAME}=${token}; Max-Age=${maxAge}; ${COOKIE_ATTRIBUTES}`);
+export function setWebRefreshCookie(reply: FastifyReply, token: string, maxAge: number, sameSite: TWebCookieSameSite) {
+    reply.header(
+        "Set-Cookie",
+        `${COOKIE_NAME}=${token}; Max-Age=${maxAge}; ${COOKIE_ATTRIBUTES}; SameSite=${sameSite}`,
+    );
 }

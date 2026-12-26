@@ -1,7 +1,16 @@
 import type { AuthService } from "#src/auth/application/service/auth.service";
 import type { SessionService } from "#src/auth/application/service/session.service";
 import type { TSessionChannel } from "#src/auth/domain/type/session.type";
-import { readWebRefreshCookie, setWebRefreshCookie } from "#src/auth/presentation/adapter/web-refresh-cookie.adapter";
+import {
+    readWebRefreshCookie,
+    setWebRefreshCookie,
+    type TWebCookieSameSite,
+} from "#src/auth/presentation/adapter/web-refresh-cookie.adapter";
+import {
+    AuthChannelPrefixes,
+    CredentialActions,
+    RefreshActions,
+} from "#src/auth/presentation/config/auth-paths.config";
 import { authenticateAccess } from "#src/auth/presentation/handler/access-authentication.handler";
 import { handleAuthError, sendAuthError, sendAuthRateLimit } from "#src/auth/presentation/handler/auth-error.handler";
 import {
@@ -22,6 +31,8 @@ interface IAuthRouteOptions {
     auth: AuthService;
     sessions: SessionService;
     users: IUserRepository;
+    webOrigins: readonly string[];
+    sameSite: TWebCookieSameSite;
 }
 
 interface ICredentialsBody {
@@ -57,7 +68,13 @@ function limitSource(maxRequests: number): onRequestHookHandler {
     };
 }
 
-function sendTokens(reply: FastifyReply, status: 200 | 201, channel: TSessionChannel, { user, pair }: IIssuedSession) {
+function sendTokens(
+    reply: FastifyReply,
+    status: 200 | 201,
+    channel: TSessionChannel,
+    sameSite: TWebCookieSameSite,
+    { user, pair }: IIssuedSession,
+) {
     const now = Date.now();
     const dto = {
         user: { id: user.id, username: user.username },
@@ -67,11 +84,13 @@ function sendTokens(reply: FastifyReply, status: 200 | 201, channel: TSessionCha
     };
     if (channel === "native") return reply.code(status).send({ ...dto, refreshToken: pair.refreshToken });
 
-    setWebRefreshCookie(reply, pair.refreshToken, Math.max(0, Math.floor((pair.refreshExpiresAt - now) / 1_000)));
+    const maxAge = Math.max(0, Math.floor((pair.refreshExpiresAt - now) / 1_000));
+    setWebRefreshCookie(reply, pair.refreshToken, maxAge, sameSite);
     return reply.code(status).send(dto);
 }
 
-export const authRoutes: FastifyPluginCallback<IAuthRouteOptions> = (app, { auth, sessions, users }, done) => {
+export const authRoutes: FastifyPluginCallback<IAuthRouteOptions> = (app, options, done) => {
+    const { auth, sessions, users, webOrigins, sameSite } = options;
     const limitRegister = limitSource(SourceLimits.register);
     const limitLogin = limitSource(SourceLimits.login);
     const limitRefresh = limitSource(SourceLimits.refresh);
@@ -82,6 +101,13 @@ export const authRoutes: FastifyPluginCallback<IAuthRouteOptions> = (app, { auth
     app.setErrorHandler(handleAuthError);
     app.addHook("onRequest", (request, reply, next) => {
         reply.header("Cache-Control", "no-store");
+        const forwardedProtocol = request.headers["x-forwarded-proto"];
+        // Fastify uses the last forwarded value. The local proxy must supply a single value.
+        if (request.protocol !== "https" || (forwardedProtocol !== undefined && forwardedProtocol !== "https")) {
+            sendAuthError("HTTPS_REQUIRED", request, reply);
+            return;
+        }
+
         const mediaType = request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
         if (request.method === "POST" && mediaType !== "application/json") {
             sendHttpError(415, request, reply);
@@ -90,12 +116,34 @@ export const authRoutes: FastifyPluginCallback<IAuthRouteOptions> = (app, { auth
         next();
     });
 
+    const checkWebRequest: onRequestHookHandler = (request, reply, next) => {
+        const { origin, "x-catalog-csrf": csrf } = request.headers;
+        if (!origin || !webOrigins.includes(origin) || csrf !== "1") {
+            sendAuthError("ORIGIN_FORBIDDEN", request, reply);
+            return;
+        }
+        next();
+    };
+
+    const checkNativeRequest: onRequestHookHandler = (request, reply, next) => {
+        if (request.headers.origin !== undefined) {
+            sendAuthError("ORIGIN_FORBIDDEN", request, reply);
+            return;
+        }
+        if (request.headers.cookie !== undefined) {
+            sendHttpError(400, request, reply);
+            return;
+        }
+        next();
+    };
+
     for (const channel of ["web", "native"] as const) {
-        const prefix = channel === "web" ? "" : "/native";
+        const prefix = AuthChannelPrefixes[channel];
+        const checkTransport = channel === "web" ? checkWebRequest : checkNativeRequest;
         const tokenSchema = channel === "web" ? WebTokenResponseSchema : NativeTokenResponseSchema;
         const refreshSchema = channel === "web" ? AuthEmptyObjectSchema : NativeRefreshBodySchema;
 
-        for (const action of ["register", "login"] as const) {
+        for (const action of CredentialActions) {
             const isRegistration = action === "register";
             const successStatus = isRegistration ? 201 : 200;
             const limitUsername = isRegistration ? limitRegisterName : limitLoginName;
@@ -107,7 +155,7 @@ export const authRoutes: FastifyPluginCallback<IAuthRouteOptions> = (app, { auth
                     body: AuthCredentialsSchema,
                     response: { ...AuthErrorResponses, [successStatus]: tokenSchema },
                 },
-                onRequest: isRegistration ? limitRegister : limitLogin,
+                onRequest: [checkTransport, isRegistration ? limitRegister : limitLogin],
                 handler: async (request, reply) => {
                     const { username, password } = request.body;
                     const retryAfter = limitUsername(normalizeUsername(username)?.usernameKey ?? "");
@@ -116,7 +164,7 @@ export const authRoutes: FastifyPluginCallback<IAuthRouteOptions> = (app, { auth
                     const result = await auth[action](username, password, channel);
                     switch (result.status) {
                         case "issued":
-                            return sendTokens(reply, successStatus, channel, result);
+                            return sendTokens(reply, successStatus, channel, sameSite, result);
                         case "invalid-input":
                             return sendHttpError(400, request, reply);
                         case "duplicate":
@@ -128,7 +176,7 @@ export const authRoutes: FastifyPluginCallback<IAuthRouteOptions> = (app, { auth
             });
         }
 
-        for (const action of ["refresh", "logout"] as const) {
+        for (const action of RefreshActions) {
             const isRefresh = action === "refresh";
             app.post<{ Body: IRefreshBody }>(`${prefix}/${action}`, {
                 ...RouteOptions,
@@ -140,7 +188,7 @@ export const authRoutes: FastifyPluginCallback<IAuthRouteOptions> = (app, { auth
                         ...(isRefresh ? { 200: tokenSchema } : { 204: NoContentSchema }),
                     },
                 },
-                onRequest: isRefresh ? limitRefresh : limitLogout,
+                onRequest: [checkTransport, isRefresh ? limitRefresh : limitLogout],
                 handler: async (request, reply) => {
                     const token =
                         channel === "web" ? readWebRefreshCookie(request.headers.cookie) : request.body.refreshToken;
@@ -153,11 +201,11 @@ export const authRoutes: FastifyPluginCallback<IAuthRouteOptions> = (app, { auth
                         if (result.status === "invalid-session")
                             return sendAuthError("SESSION_INVALID", request, reply);
 
-                        return sendTokens(reply, 200, channel, result);
+                        return sendTokens(reply, 200, channel, sameSite, result);
                     }
 
                     if (token) await sessions.revoke(token, channel);
-                    if (channel === "web") setWebRefreshCookie(reply, "", 0);
+                    if (channel === "web") setWebRefreshCookie(reply, "", 0, sameSite);
                     return reply.code(204).send();
                 },
             });

@@ -24,6 +24,7 @@ describe("Конфигурация сервера", () => {
             port: 3000,
             corsOrigins: [],
             auth: { accessTtlSeconds: 900, idleTtlSeconds: 604_800, absoluteTtlSeconds: 2_592_000 },
+            authTransport: { webOrigins: [], sameSite: "Strict", trustLoopbackProxy: false },
             catalog: {
                 source: { mode: "local" },
                 feedFile: resolve(backendRoot, "assets/feed/mindbox_feed.xml"),
@@ -39,6 +40,9 @@ describe("Конфигурация сервера", () => {
             PORT: "3030",
             FEED_TIMEOUT_MS: "2000",
             CORS_ORIGINS: "https://client.example, http://localhost:5173, https://client.example",
+            AUTH_WEB_ORIGINS: "https://client.example, https://client.example, https://localhost:5173",
+            AUTH_WEB_COOKIE_SAME_SITE: "None",
+            AUTH_TRUST_LOOPBACK_PROXY: "true",
             AUTH_ACCESS_TTL_SECONDS: "60",
             AUTH_IDLE_TTL_SECONDS: "600",
             AUTH_ABSOLUTE_TTL_SECONDS: "600",
@@ -47,6 +51,11 @@ describe("Конфигурация сервера", () => {
         expect(config).toMatchObject({
             port: 3030,
             corsOrigins: ["https://client.example", "http://localhost:5173"],
+            authTransport: {
+                webOrigins: ["https://client.example", "https://localhost:5173"],
+                sameSite: "None",
+                trustLoopbackProxy: true,
+            },
             auth: { accessTtlSeconds: 60, idleTtlSeconds: 600, absoluteTtlSeconds: 600 },
             catalog: {
                 source: { mode: "remote", feedUrl: "https://feed.example/catalog.xml" },
@@ -64,6 +73,11 @@ describe("Конфигурация сервера", () => {
         [{ CATALOG_MODE: "local", SQLITE_PATH: "   " }, "SQLITE_PATH"],
         [{ CATALOG_MODE: "local", CORS_ORIGINS: "*" }, "CORS_ORIGINS"],
         [{ CATALOG_MODE: "local", CORS_ORIGINS: "https://client.example/path" }, "CORS_ORIGINS"],
+        [{ CATALOG_MODE: "local", AUTH_WEB_ORIGINS: "http://localhost:5173" }, "AUTH_WEB_ORIGINS"],
+        [{ CATALOG_MODE: "local", AUTH_WEB_ORIGINS: "https://client.example/path" }, "AUTH_WEB_ORIGINS"],
+        [{ CATALOG_MODE: "local", AUTH_WEB_ORIGINS: "*" }, "AUTH_WEB_ORIGINS"],
+        [{ CATALOG_MODE: "local", AUTH_WEB_COOKIE_SAME_SITE: "Lax" }, "AUTH_WEB_COOKIE_SAME_SITE"],
+        [{ CATALOG_MODE: "local", HOST: "0.0.0.0", AUTH_TRUST_LOOPBACK_PROXY: "true" }, "AUTH_TRUST_LOOPBACK_PROXY"],
         [{ CATALOG_MODE: "remote" }, "FEED_URL"],
         [{ CATALOG_MODE: "remote", FEED_URL: "file:///catalog.xml" }, "FEED_URL"],
         [{ CATALOG_MODE: "remote", FEED_URL: "https://user:password@feed.example" }, "FEED_URL"],
