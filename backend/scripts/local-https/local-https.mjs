@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { execFile, fork } from "node:child_process";
 import { relative, resolve } from "node:path";
+import process from "node:process";
 import { clearTimeout, setTimeout } from "node:timers";
 import { URL } from "node:url";
 import { promisify } from "node:util";
@@ -25,6 +26,12 @@ function isIgnoredByWatcher(file) {
 }
 
 async function loadTlsOptions() {
+  // PowerShell 7 leaves its module paths in place when Node launches Windows PowerShell.
+  const windowsPowerShellEnv = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => name.toUpperCase() !== "PSMODULEPATH",
+    ),
+  );
   try {
     const { stdout } = await execute(
       "powershell.exe",
@@ -36,7 +43,7 @@ async function loadTlsOptions() {
         resolve(import.meta.dirname, "start-https.ps1"),
         "-PipeCertificate",
       ],
-      { windowsHide: true, timeout: 10_000 },
+      { env: windowsPowerShellEnv, windowsHide: true, timeout: 10_000 },
     );
     const { pfx, passphrase } = JSON.parse(stdout);
     return { pfx: Buffer.from(pfx, "base64"), passphrase };
