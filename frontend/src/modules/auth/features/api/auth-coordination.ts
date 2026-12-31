@@ -20,6 +20,8 @@ export interface IAuthCoordination {
   read(): ISessionMarker;
   write(marker: ISessionMarker): void;
   lock<T>(operation: () => T | Promise<T>): Promise<T>;
+  notifyLogout?(generation: string): void;
+  watchLogout?(onLogout: (generation: string) => void): () => void;
 }
 
 export function createAuthCoordination(
@@ -28,6 +30,7 @@ export function createAuthCoordination(
 ): IAuthCoordination {
   const key = `iqos:auth:${origin}`;
   let nativeQueue = Promise.resolve();
+  let logoutChannel: BroadcastChannel | null = null;
 
   return {
     read() {
@@ -78,6 +81,26 @@ export function createAuthCoordination(
 
       if (!globalThis.navigator?.locks) throw new ApiError("UNAVAILABLE");
       return navigator.locks.request(key, operation);
+    },
+    notifyLogout(generation) {
+      try {
+        logoutChannel?.postMessage(generation);
+      } catch {
+        // A failed tab notification must not prevent server revocation.
+      }
+    },
+    watchLogout(onLogout) {
+      if (isNative || typeof BroadcastChannel === "undefined") return () => {};
+
+      const channel = new BroadcastChannel(`${key}:logout`);
+      logoutChannel = channel;
+      channel.onmessage = ({ data }: MessageEvent<unknown>) => {
+        if (typeof data === "string") onLogout(data);
+      };
+      return () => {
+        channel.close();
+        if (logoutChannel === channel) logoutChannel = null;
+      };
     },
   };
 }

@@ -10,6 +10,7 @@ export interface IAuthChannel {
   issue(action: TCredentialAction, credentials: ICredentials): Promise<unknown>;
   refresh(): Promise<unknown>;
   logout(): Promise<void>;
+  hasPendingLogout?(): Promise<boolean>;
   verifyCookie: boolean;
 }
 

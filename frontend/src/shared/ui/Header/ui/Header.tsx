@@ -12,9 +12,11 @@ export interface IHeaderLinkItem {
   to: string;
   text: string;
   Icon: TIconType;
+  className?: string | undefined;
   isConnected?: boolean;
   disabledReason?: string | undefined;
   badgeCount?: number;
+  badgeClassName?: string | undefined;
   isBadgeUpdating?: boolean;
 }
 
@@ -52,7 +54,7 @@ export const Header = ({ links, logoTo, onPreloadRoute }: IHeaderProps) => {
           <link.Icon className={s.icon} />
           {link.badgeCount !== undefined && link.badgeCount > 0 && (
             <b
-              className={clsx(s.badge, {
+              className={clsx(s.badge, link.badgeClassName, {
                 [s.cartInitial]: link.badgeCount === 1,
                 [s.updatingBadge]: link.badgeCount > 1 && link.isBadgeUpdating,
               })}
@@ -86,7 +88,10 @@ export const Header = ({ links, logoTo, onPreloadRoute }: IHeaderProps) => {
         aria-label={link.text}
         onPreloadRoute={onPreloadRoute}
         className={({ isActive, isPending }) =>
-          clsx(s.navLink, { [s.active]: isActive, [s.pending]: isPending })
+          clsx(s.navLink, link.className, {
+            [s.active]: isActive,
+            [s.pending]: isPending,
+          })
         }
       >
         {content}

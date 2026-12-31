@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { observer } from "mobx-react-lite";
 
 import { authFormRoute, useAuth } from "@/modules/auth";
@@ -29,7 +30,7 @@ export const CartHeader = observer(() => {
       )}
       {isInitialized && (!isEmpty || isCartTransitioningToEmpty) && (
         <Button
-          className={s.clearBtn}
+          className={clsx(s.clearBtn, cartM.ownerId && "auth-private")}
           onClick={clearCart}
           loading={isClearing}
           disabled={isEmpty || !canModify}

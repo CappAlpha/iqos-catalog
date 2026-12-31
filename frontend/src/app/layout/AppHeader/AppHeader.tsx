@@ -81,12 +81,14 @@ export const AppHeader = observer(() => {
       text: "Корзина",
       Icon: CartIcon,
       badgeCount: cartM.uniqueItemsCount,
+      badgeClassName: cartM.ownerId ? "auth-private" : undefined,
       isBadgeUpdating: cartM.isCartUpdating,
     },
     {
       to: user ? ROUTES.ACCOUNT : ROUTES.LOGIN,
       text: user ? "" : "Вход",
       Icon: AccountIcon,
+      className: user ? "auth-private" : undefined,
     },
   ];
 

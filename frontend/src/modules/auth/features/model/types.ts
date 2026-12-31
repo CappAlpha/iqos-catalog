@@ -13,7 +13,10 @@ export interface ICredentials {
 export type TCredentialAction = "login" | "register";
 
 export type TAuthView =
-  | { status: "loading" | "expired" | "blocked" | "unavailable" }
+  | {
+      status:
+        "loading" | "restore-required" | "expired" | "blocked" | "unavailable";
+    }
   | { status: "guest"; allUnconfirmed?: true }
   | { status: "logout-pending"; allUnconfirmed?: true; isStored?: false }
   | { status: "active"; user: IAuthUser };

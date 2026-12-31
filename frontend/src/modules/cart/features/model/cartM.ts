@@ -17,7 +17,7 @@ import {
 import { safeApiError, type ApiError } from "@/shared/api";
 import { API_ORIGIN } from "@/shared/config/env";
 import { formatPriceMinor } from "@/shared/lib/formatPrice";
-import { showToast } from "@/shared/lib/showToast";
+import { dismissToastGroup, showToast } from "@/shared/lib/showToast";
 
 import type { TCreateOrder } from "../api/createOrder";
 import {
@@ -52,6 +52,7 @@ type TItemAvailability =
 
 const CART_TRANSITION_MS = 400;
 const UNDO_TRANSITION_MS = 600;
+let nextCartToasterId = 0;
 
 type TCartScope = {
   ownerId: string | null;
@@ -81,6 +82,7 @@ export class CartM {
   displayedItems: TCartItem[] = [];
   guestItems: TCartItem[] = [];
   ownerId: string | null = null;
+  ownerToasterId: string | null = null;
   pendingAttempt: TOrderAttempt | null = null;
   isInitialized = false;
   isLoadingStorage = false;
@@ -167,7 +169,7 @@ export class CartM {
           scope.editVersion += 1;
           if (scope === this.#scope) {
             runInAction(() => this.applySnapshot(snapshot));
-            showToast({
+            this.notify({
               title: "Корзина обновилась в другой вкладке",
               type: "warning",
             });
@@ -176,7 +178,7 @@ export class CartM {
       })
       .catch(() => {
         if (scope === this.#scope)
-          showToast({
+          this.notify({
             title: "Не удалось сохранить корзину",
             type: "error",
             description:
@@ -248,6 +250,8 @@ export class CartM {
   setOwner = (ownerId: string | null, send: TCreateOrder | null) => {
     if (ownerId === this.ownerId) return;
 
+    if (this.ownerToasterId) dismissToastGroup(this.ownerToasterId);
+    this.ownerToasterId = ownerId ? `cart-${++nextCartToasterId}` : null;
     this.#scope.controller.abort();
     this.#scope = createScope(ownerId, send);
     this.#needsStorageReconcile = false;
@@ -273,6 +277,14 @@ export class CartM {
     this.needsCatalogCheck = ownerId !== null;
     void this.loadStore();
   };
+
+  private notify(options: Parameters<typeof showToast>[0]) {
+    showToast(
+      this.ownerToasterId
+        ? { ...options, toasterId: this.ownerToasterId }
+        : options,
+    );
+  }
 
   private resetTransitions() {
     if (this.#globalTimer) clearTimeout(this.#globalTimer);
@@ -363,7 +375,7 @@ export class CartM {
       }
     } catch {
       if (scope === this.#scope)
-        showToast({
+        this.notify({
           title: "Не удалось обновить корзину из хранилища",
           type: "error",
         });
@@ -399,7 +411,7 @@ export class CartM {
 
     if (unavailableItems.length === 0) return;
 
-    showToast({
+    this.notify({
       title: "Товар недоступен",
       type: "warning",
       description: unavailableItems
@@ -455,7 +467,7 @@ export class CartM {
       if (catalog.canCheckout) return { catalog, hasChanges };
       if (!shouldRefresh) return false;
 
-      showToast({
+      this.notify({
         title: "Не удалось проверить наличие товаров",
         type: "warning",
         description:
@@ -471,7 +483,7 @@ export class CartM {
         this.hasCatalogError = true;
       });
       if (shouldRefresh)
-        showToast({
+        this.notify({
           title: "Не удалось проверить наличие товаров",
           type: "error",
           description: "Оформление заказа временно недоступно",
@@ -715,7 +727,7 @@ export class CartM {
       );
       if (scope !== this.#scope) return;
       runInAction(() => this.applySnapshot(snapshot));
-      showToast(
+      this.notify(
         snapshot.cart === cart
           ? { title: "Товары перенесены в вашу корзину", type: "success" }
           : {
@@ -725,7 +737,7 @@ export class CartM {
       );
     } catch {
       if (scope === this.#scope)
-        showToast({
+        this.notify({
           title: "Не удалось сохранить перенос товаров",
           type: "error",
         });
@@ -764,7 +776,7 @@ export class CartM {
       quantity: 1,
     });
 
-    showToast({
+    this.notify({
       title: "Товар добавлен в корзину",
       type: "success",
       description: product.name,
@@ -794,7 +806,7 @@ export class CartM {
 
     this.startItemTransition(productId, "remove", {
       onComplete: () => {
-        showToast({
+        this.notify({
           title: "Товар убран",
           type: "success",
           description: item.product.name,
@@ -835,7 +847,7 @@ export class CartM {
       this.displayedItems = this.displayedItems.filter((item) =>
         this.isRemoving(item),
       );
-      showToast({ title: "Корзина очищена", type: "success" });
+      this.notify({ title: "Корзина очищена", type: "success" });
     });
   };
 
@@ -850,7 +862,7 @@ export class CartM {
     this.displayedItems = this.displayedItems.filter(
       (item) => !isUnavailable(item) || this.isRemoving(item),
     );
-    showToast({
+    this.notify({
       title:
         unavailableCount === 1
           ? "Недоступный товар удален"
@@ -876,7 +888,7 @@ export class CartM {
     const removeUnavailable = () => {
       if (scope === this.#scope) this.removeUnavailableItems();
     };
-    showToast({
+    this.notify({
       title: "Цены или наличие изменились",
       type: "warning",
       description: "Проверьте обновлённые позиции и подтвердите заказ.",
@@ -960,7 +972,7 @@ export class CartM {
       runInAction(() => {
         this.needsCheckoutSync = outcome !== undefined;
       });
-      showToast({
+      this.notify({
         title: isConfirmed
           ? "Заказ оформлен. Корзина не обновилась."
           : "Не удалось сохранить корзину",
@@ -1048,7 +1060,7 @@ export class CartM {
   }
 
   private notifyCartChanged() {
-    showToast({
+    this.notify({
       title: "Корзина изменилась. Проверьте её перед продолжением.",
       type: "warning",
     });
@@ -1071,7 +1083,7 @@ export class CartM {
       case "PAYLOAD_TOO_LARGE":
         return true;
     }
-    showToast({
+    this.notify({
       title: "Не удалось подтвердить результат заказа",
       description: "Когда связь восстановится, повторите сохранённую попытку.",
       type: "warning",
@@ -1119,7 +1131,7 @@ export class CartM {
     });
 
     if (!("code" in outcome)) {
-      showToast({
+      this.notify({
         title: "Заказ успешно оформлен",
         description: `Заказ №${outcome.id} на ${formatPriceMinor(outcome.totalPriceMinor)}.`,
         type: "success",
@@ -1133,7 +1145,7 @@ export class CartM {
     runInAction(() => {
       this.isCheckoutDenied = true;
     });
-    showToast({
+    this.notify({
       title: "Нет права на оформление заказов",
       description: "Товары сохранены в вашей корзине.",
       type: "warning",
@@ -1153,7 +1165,7 @@ export class CartM {
           this.needsCatalogCheck = true;
           this.changedVariantIds = new Set(error.variantIds);
         });
-        showToast({
+        this.notify({
           title: "Сервер не подтвердил цены или наличие",
           description: "Проверьте корзину после обновления каталога.",
           type: "warning",
@@ -1161,7 +1173,7 @@ export class CartM {
         await this.checkCatalog(scope);
         break;
       default:
-        showToast({
+        this.notify({
           title: "Сервер отклонил попытку оформления",
           description: "Проверьте корзину перед новой попыткой.",
           type: "error",

@@ -37,6 +37,14 @@ export class AuthModel {
     return this.session?.reconcile(verifyProfile) ?? Promise.resolve();
   }
 
+  async restore(expectedView: TAuthView): Promise<void> {
+    if (this.view === expectedView) await this.session?.restore();
+  }
+
+  watchLogout(): () => void {
+    return this.session?.watchLogout() ?? (() => {});
+  }
+
   withUserAccess = <T>(
     ownerId: string,
     request: (token: string, signal: AbortSignal) => Promise<T>,
@@ -83,6 +91,15 @@ export class AuthModel {
       runInAction(() => {
         this.isSubmitting = false;
       });
+    }
+  }
+
+  async finishLogout(expectedView: TAuthView): Promise<void> {
+    if (
+      this.view === expectedView &&
+      expectedView.status === "logout-pending"
+    ) {
+      await this.logout();
     }
   }
 

@@ -16,6 +16,7 @@ function androidChannel(origin: string): IAuthChannel {
       (await load()).issue(action, credentials),
     refresh: async () => (await load()).refresh(),
     logout: async () => (await load()).logout(),
+    hasPendingLogout: async () => (await load()).hasPendingLogout(),
   };
 }
 
@@ -46,30 +47,37 @@ export function watchAuth(
   origin: string | null,
   isAndroid: boolean,
 ): () => void {
+  let version = 0;
+  let needsProfile = document.visibilityState !== "visible";
+  let isNativeActive = true;
+  const isVisible = () =>
+    isNativeActive && document.visibilityState === "visible";
   const hidePrivateView = () => {
     document.documentElement.dataset.authCheck = "";
+    needsProfile = true;
+    version += 1;
   };
-  let version = 0;
-  const checkSession = (verifyProfile: boolean) => {
+  const checkSession = () => {
+    if (!isVisible()) return;
+
+    document.documentElement.dataset.authCheck = "";
     const current = ++version;
-    void auth.reconcile(verifyProfile).finally(() => {
-      if (current === version && document.visibilityState === "visible") {
+    void auth.reconcile(needsProfile).finally(() => {
+      if (current === version && isVisible()) {
+        needsProfile = false;
         delete document.documentElement.dataset.authCheck;
       }
     });
   };
   const onVisibilityChange = () => {
-    if (document.visibilityState === "visible") checkSession(true);
-    else hidePrivateView();
+    if (!isVisible()) hidePrivateView();
+    else if (needsProfile) checkSession();
   };
   const onPageShow = (event: PageTransitionEvent) => {
-    if (event.persisted) checkSession(true);
+    if (event.persisted && needsProfile) checkSession();
   };
   const onStorage = ({ key }: StorageEvent) => {
-    const affectsSession = key === null || key === `iqos:auth:${origin}`;
-    if (!affectsSession || document.visibilityState !== "visible") return;
-    hidePrivateView();
-    checkSession(false);
+    if (key === null || key === `iqos:auth:${origin}`) checkSession();
   };
   let removeNativeListener = () => {};
   let closed = false;
@@ -80,8 +88,8 @@ export function watchAuth(
           "appStateChange",
           ({ isActive }) => {
             if (closed) return;
-            if (isActive) checkSession(true);
-            else hidePrivateView();
+            isNativeActive = isActive;
+            onVisibilityChange();
           },
         );
         if (closed) await listener.remove();
@@ -93,7 +101,9 @@ export function watchAuth(
       .catch(() => undefined);
   }
 
-  void auth.reconcile();
+  const stopWatchingLogout = auth.watchLogout();
+  if (isVisible()) checkSession();
+  else hidePrivateView();
   document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("pageshow", onPageShow);
   window.addEventListener("pagehide", hidePrivateView);
@@ -101,6 +111,7 @@ export function watchAuth(
 
   return () => {
     closed = true;
+    stopWatchingLogout();
     removeNativeListener();
     version += 1;
     document.removeEventListener("visibilitychange", onVisibilityChange);

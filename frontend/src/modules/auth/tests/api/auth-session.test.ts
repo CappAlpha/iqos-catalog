@@ -3,12 +3,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api";
 
 import type { IAuthChannel } from "../../features/api/auth-channel";
-import type {
-  IAuthCoordination,
-  ISessionMarker,
+import {
+  createAuthCoordination,
+  type IAuthCoordination,
+  type ISessionMarker,
 } from "../../features/api/auth-coordination";
+import { watchAuth } from "../../features/api/auth-runtime";
 import { AuthSession } from "../../features/api/auth-session";
 import { createNativeChannel } from "../../features/api/native-auth-channel";
+import { AuthModel } from "../../features/model/authM";
 import type { TAuthView } from "../../features/model/types";
 import { credentialError } from "../../features/ui/auth-message.util";
 
@@ -45,7 +48,9 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function fixture(initial: ISessionMarker = { generation: "", phase: "ready" }) {
+function fixture(
+  initial: ISessionMarker = { generation: "session-a", phase: "ready" },
+) {
   let marker = initial;
   let queue = Promise.resolve();
   const coordination: IAuthCoordination = {
@@ -74,12 +79,24 @@ function fixture(initial: ISessionMarker = { generation: "", phase: "ready" }) {
       .fn<(jwt: string) => Promise<void>>()
       .mockResolvedValue(undefined),
   };
-  const tab = () => {
+  const tab = (tabCoordination = coordination) => {
     const views: TAuthView[] = [];
-    const session = new AuthSession(api, channel, coordination, (view) =>
-      views.push(view),
-    );
-    return { session, views, view: () => views.at(-1) };
+    const createSession = (publish: (view: TAuthView) => void) =>
+      new AuthSession(api, channel, tabCoordination, (view) => {
+        views.push(view);
+        publish(view);
+      });
+    const session = createSession(() => undefined);
+    return {
+      session,
+      views,
+      view: () => views.at(-1),
+      createModel: () => new AuthModel(createSession),
+      open: async () => {
+        await session.reconcile();
+        await session.restore();
+      },
+    };
   };
   return { coordination, channel, api, tab };
 }
@@ -88,13 +105,161 @@ const credentials = { username: "Alice", password: "A test password only" };
 const invalidSession = new ApiError("SESSION_INVALID", 401);
 const expiredAccess = new ApiError("ACCESS_EXPIRED", 401);
 
+function pageEvents(auth: AuthModel) {
+  const origin = "https://api.example.test";
+  const window = new EventTarget();
+  const dataset: Record<string, string> = {};
+  const document = Object.assign(new EventTarget(), {
+    visibilityState: "visible",
+    documentElement: { dataset },
+  });
+  vi.stubGlobal("window", window);
+  vi.stubGlobal("document", document);
+  const stop = watchAuth(auth, origin, false);
+
+  return {
+    stop,
+    isMasked: () => "authCheck" in dataset,
+    hide: () => {
+      document.visibilityState = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("pagehide"));
+      document.visibilityState = "visible";
+    },
+    show: () => document.dispatchEvent(new Event("visibilitychange")),
+    restore: () =>
+      window.dispatchEvent(
+        Object.assign(new Event("pageshow"), { persisted: true }),
+      ),
+    storage: () =>
+      window.dispatchEvent(
+        Object.assign(new Event("storage"), { key: `iqos:auth:${origin}` }),
+      ),
+  };
+}
+
+describe("Проверка сессии при возврате на страницу", () => {
+  it.each([
+    ["storage первым и профиль подтверждён", true, null, "active"],
+    ["возврат первым и профиль подтверждён", false, null, "active"],
+    ["storage первым и сессия отозвана", true, invalidSession, "expired"],
+    ["возврат первым и сессия отозвана", false, invalidSession, "expired"],
+    [
+      "storage первым и сеть недоступна",
+      true,
+      new ApiError("NETWORK_UNCERTAIN"),
+      "unavailable",
+    ],
+    [
+      "возврат первым и сеть недоступна",
+      false,
+      new ApiError("NETWORK_UNCERTAIN"),
+      "unavailable",
+    ],
+  ] as const)(
+    "скрывает личные данные, когда %s",
+    async (_scenario, storageFirst, error, status) => {
+      const { api, channel, tab } = fixture({
+        generation: "session-a",
+        phase: "ready",
+      });
+      const user = token("Alice", 1).user;
+      const profile = deferred<ApiError | null>();
+      channel.refresh.mockResolvedValue(token("Alice", 1));
+      api.me.mockImplementation(async () => {
+        const failure = await profile.promise;
+        if (failure) throw failure;
+        return { user };
+      });
+      const auth = tab().createModel();
+      const page = pageEvents(auth);
+      try {
+        await vi.waitFor(() =>
+          expect(auth.view.status).toBe("restore-required"),
+        );
+        await auth.restore(auth.view);
+        expect(auth.user).toEqual(user);
+        page.hide();
+        expect(page.isMasked()).toBe(true);
+
+        if (storageFirst) page.storage();
+        else page.show();
+
+        expect(api.me).toHaveBeenCalledOnce();
+        if (storageFirst) page.show();
+        else page.storage();
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        expect(page.isMasked()).toBe(true);
+
+        page.restore();
+        expect(api.me).toHaveBeenCalledOnce();
+        profile.resolve(error);
+        await vi.waitFor(() => expect(page.isMasked()).toBe(false));
+        expect(auth.view.status).toBe(status);
+        expect(auth.user).toEqual(status === "active" ? user : null);
+        page.restore();
+        expect(api.me).toHaveBeenCalledOnce();
+      } finally {
+        profile.resolve(error);
+        page.stop();
+      }
+    },
+  );
+
+  it("дожидается сессии нового владельца и игнорирует запоздавший профиль старого", async () => {
+    const { api, channel, coordination, tab } = fixture({
+      generation: "session-a",
+      phase: "ready",
+    });
+    const alice = token("Alice", 1);
+    const boris = token("Boris", 1);
+    const oldProfile = deferred<unknown>();
+    const newSession = deferred<unknown>();
+    channel.refresh
+      .mockResolvedValueOnce(alice)
+      .mockReturnValueOnce(newSession.promise);
+    api.me.mockReturnValue(oldProfile.promise);
+    const auth = tab().createModel();
+    const page = pageEvents(auth);
+    try {
+      await vi.waitFor(() => expect(auth.view.status).toBe("restore-required"));
+      await auth.restore(auth.view);
+      expect(auth.user).toEqual(alice.user);
+      page.hide();
+      page.restore();
+      page.show();
+      expect(api.me).toHaveBeenCalledOnce();
+
+      coordination.write({ generation: "session-b", phase: "ready" });
+      page.storage();
+      await vi.waitFor(() => expect(channel.refresh).toHaveBeenCalledTimes(2));
+      expect(page.isMasked()).toBe(true);
+      expect(auth.user).toBeNull();
+      expect(api.me.mock.calls[0][1].aborted).toBe(true);
+
+      newSession.resolve(boris);
+      await vi.waitFor(() => expect(page.isMasked()).toBe(false));
+      expect(auth.user).toEqual(boris.user);
+
+      oldProfile.resolve({ user: alice.user });
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(auth.user).toEqual(boris.user);
+      expect(api.me).toHaveBeenCalledOnce();
+    } finally {
+      oldProfile.resolve({ user: alice.user });
+      newSession.resolve(boris);
+      page.stop();
+    }
+  });
+});
+
 it("повторяет защищённый запрос один раз после refresh и сверяет владельца", async () => {
   const { channel, tab } = fixture();
-  const { session } = tab();
+  const { session, open } = tab();
   const first = token("Alice", 1);
   const second = token("Alice", 2);
   channel.refresh.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
-  await session.reconcile();
+  await open();
   const request = vi
     .fn<(jwt: string, signal: AbortSignal) => Promise<void>>()
     .mockRejectedValue(expiredAccess);
@@ -120,8 +285,8 @@ afterEach(() => {
 });
 
 describe("Восстановление сессии", () => {
-  it("считает первое открытие без cookie гостевым и не восстанавливает его повторно", async () => {
-    const { channel, tab } = fixture();
+  it("оставляет первое открытие без сохранённого поколения гостевым", async () => {
+    const { channel, tab } = fixture({ generation: "", phase: "ready" });
     const { session, view } = tab();
     channel.refresh.mockRejectedValue(invalidSession);
 
@@ -129,7 +294,7 @@ describe("Восстановление сессии", () => {
     await session.reconcile(true);
 
     expect(view()).toEqual({ status: "guest" });
-    expect(channel.refresh).toHaveBeenCalledOnce();
+    expect(channel.refresh).not.toHaveBeenCalled();
   });
 
   it("объединяет два одновременных отказа JWT в один refresh и повторяет каждый запрос один раз", async () => {
@@ -137,7 +302,7 @@ describe("Восстановление сессии", () => {
       generation: "session-a",
       phase: "ready",
     });
-    const { session, view } = tab();
+    const { session, view, open } = tab();
     const first = token("Alice", 1);
     const next = token("Alice", 2);
     channel.refresh.mockResolvedValueOnce(first).mockResolvedValueOnce(next);
@@ -146,8 +311,12 @@ describe("Восстановление сессии", () => {
       return Promise.resolve({ user: next.user });
     });
 
-    await session.reconcile();
-    await Promise.all([session.reconcile(true), session.reconcile(true)]);
+    await open();
+    const request = (jwt: string, signal: AbortSignal) => api.me(jwt, signal);
+    await Promise.all([
+      session.withUserAccess("Alice", request),
+      session.withUserAccess("Alice", request),
+    ]);
 
     expect(channel.refresh).toHaveBeenCalledTimes(2);
     expect(api.me.mock.calls.map(([access]) => access)).toEqual([
@@ -166,14 +335,14 @@ describe("Восстановление сессии", () => {
       generation: "session-a",
       phase: "ready",
     });
-    const { session } = tab();
+    const { session, open } = tab();
     const next = token("Alice", 2);
     channel.refresh
       .mockResolvedValueOnce(token("Alice", 1))
       .mockResolvedValueOnce(next);
     api.me.mockRejectedValue(expiredAccess);
 
-    await session.reconcile();
+    await open();
     vi.advanceTimersByTime(900_000);
     await session.reconcile(true);
 
@@ -194,12 +363,12 @@ describe("Восстановление сессии", () => {
       generation: "session-a",
       phase: "ready",
     });
-    const { session, view } = tab();
+    const { session, view, open } = tab();
     const current = token("Alice", 1);
     channel.refresh.mockResolvedValueOnce(current);
     api.me.mockRejectedValue(failure);
 
-    await session.reconcile();
+    await open();
     await session.reconcile(true);
 
     expect(channel.refresh).toHaveBeenCalledOnce();
@@ -215,7 +384,7 @@ describe("Восстановление сессии", () => {
     const original = tab();
     channel.refresh.mockRejectedValue(new ApiError("NETWORK_UNCERTAIN"));
 
-    await original.session.reconcile();
+    await original.open();
     const reopened = tab();
     await reopened.session.reconcile();
 
@@ -230,12 +399,12 @@ describe("Восстановление сессии", () => {
       generation: "session-a",
       phase: "ready",
     });
-    const { session, view } = tab();
+    const { session, view, open } = tab();
     const network = { onLine: false };
     vi.stubGlobal("navigator", network);
     channel.refresh.mockResolvedValue(token("Alice", 1));
 
-    await session.reconcile();
+    await open();
     expect(view()).toEqual({ status: "unavailable" });
     expect(coordination.read().phase).toBe("ready");
     expect(channel.refresh).not.toHaveBeenCalled();
@@ -270,7 +439,7 @@ describe("Восстановление сессии", () => {
       .mockReturnValueOnce(reply.promise)
       .mockResolvedValueOnce(token("Alice", 2));
 
-    const work = [first.session.reconcile(), second.session.reconcile()];
+    const work = [first.open(), second.open()];
     await vi.waitFor(() => expect(channel.refresh).toHaveBeenCalledOnce());
     reply.resolve(token("Alice", 1));
     await Promise.all(work);
@@ -278,6 +447,23 @@ describe("Восстановление сессии", () => {
     expect(first.view()?.status).toBe("active");
     expect(second.view()?.status).toBe("active");
     expect(channel.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("не запускает обновление в новой вкладке, открытой посреди чужого refresh", async () => {
+    const { channel, tab } = fixture();
+    const first = tab();
+    const second = tab();
+    const reply = deferred<unknown>();
+    channel.refresh.mockReturnValueOnce(reply.promise);
+
+    const opening = first.open();
+    await vi.waitFor(() => expect(channel.refresh).toHaveBeenCalledOnce());
+    const checking = second.session.reconcile();
+    reply.resolve(token("Alice", 1));
+    await Promise.all([opening, checking]);
+
+    expect(channel.refresh).toHaveBeenCalledOnce();
+    expect(second.view()).toEqual({ status: "restore-required" });
   });
 });
 
@@ -347,7 +533,7 @@ describe("Вход и выход", () => {
     channel.issue.mockResolvedValue(current);
     api.me.mockReturnValue(reply.promise);
 
-    await first.session.reconcile();
+    await first.open();
     const profile = first.session.reconcile(true);
     await vi.waitFor(() => expect(api.me).toHaveBeenCalledOnce());
     await second.session.signIn("login", { ...credentials, username: "Boris" });
@@ -371,13 +557,13 @@ describe("Вход и выход", () => {
       generation: "session-a",
       phase: "ready",
     });
-    const { session, view } = tab();
+    const { session, view, open } = tab();
     channel.refresh
       .mockResolvedValueOnce(token("Alice", 1))
       .mockResolvedValueOnce(token("Alice", 2, "another-session"));
     api.me.mockRejectedValue(expiredAccess);
 
-    await session.reconcile();
+    await open();
     await session.reconcile(true);
 
     expect(api.me).toHaveBeenCalledOnce();
@@ -389,14 +575,14 @@ describe("Вход и выход", () => {
       generation: "session-a",
       phase: "ready",
     });
-    const { session, views, view } = tab();
+    const { session, views, view, open } = tab();
     const reply = deferred<unknown>();
     channel.refresh
       .mockResolvedValueOnce(token("Alice", 1))
       .mockReturnValueOnce(reply.promise);
     api.me.mockRejectedValue(expiredAccess);
 
-    await session.reconcile();
+    await open();
     const profile = session.reconcile(true);
     await vi.waitFor(() => expect(channel.refresh).toHaveBeenCalledTimes(2));
     const logout = session.logout(false);
@@ -420,7 +606,7 @@ describe("Вход и выход", () => {
     channel.logout.mockRejectedValueOnce(new ApiError("NETWORK_UNCERTAIN"));
     api.logoutAll.mockRejectedValueOnce(new ApiError("NETWORK_UNCERTAIN"));
 
-    await first.session.reconcile();
+    await first.open();
     await expect(first.session.logout(true)).resolves.toEqual({
       allUnconfirmed: true,
     });
@@ -455,7 +641,7 @@ describe("Вход и выход", () => {
       channel.refresh.mockRejectedValue(invalidSession);
       return Promise.resolve();
     });
-    await first.session.reconcile();
+    await first.open();
     const write = vi.spyOn(coordination, "write");
     write.mockImplementation(() => {
       throw new ApiError("STORAGE_ERROR");
@@ -468,10 +654,125 @@ describe("Вход и выход", () => {
 
     write.mockRestore();
     const reopened = tab();
-    await reopened.session.reconcile();
+    await reopened.open();
+    expect(channel.refresh).toHaveBeenCalledTimes(2);
     expect(reopened.views.some((entry) => entry.status === "active")).toBe(
       false,
     );
+  });
+
+  it("требует явного подтверждения в новой вкладке после сбоя записи и отзыва", async () => {
+    const { channel, tab, coordination } = fixture({
+      generation: "session-a",
+      phase: "ready",
+    });
+    const first = tab();
+    const alice = token("Alice", 1);
+    channel.refresh.mockResolvedValue(alice);
+    await first.open();
+    const write = vi.spyOn(coordination, "write").mockImplementation(() => {
+      throw new ApiError("STORAGE_ERROR");
+    });
+    channel.logout.mockRejectedValueOnce(new ApiError("OFFLINE"));
+
+    await first.session.logout(false);
+    expect(first.view()).toMatchObject({
+      status: "logout-pending",
+      isStored: false,
+    });
+    write.mockRestore();
+    const reopened = tab();
+    await reopened.session.reconcile();
+
+    expect(reopened.view()).toEqual({ status: "restore-required" });
+    expect(reopened.views.every((view) => view.status !== "active")).toBe(true);
+    expect(channel.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("скрывает владельца во второй вкладке и не отзывает сессию нового владельца при повторе", async () => {
+    const { channel, tab, coordination } = fixture();
+    const origin = "https://api.example.test";
+    let stored = JSON.stringify(coordination.read());
+    let isWritable = true;
+    vi.stubGlobal("localStorage", {
+      getItem: () => stored,
+      setItem: (_key: string, value: string) => {
+        if (!isWritable) throw new Error("storage is read-only");
+        stored = value;
+      },
+    });
+    vi.stubGlobal("navigator", {
+      onLine: true,
+      locks: {
+        request: (_key: string, operation: () => unknown) =>
+          coordination.lock(operation),
+      },
+    });
+    const model = () =>
+      tab(createAuthCoordination(origin, false)).createModel();
+    const first = model();
+    const second = model();
+    const alice = token("Alice", 1);
+    const boris = token("Boris", 1);
+    const login = deferred<unknown>();
+    channel.refresh.mockResolvedValue(alice);
+    const stopFirst = first.watchLogout();
+    const stopSecond = second.watchLogout();
+    try {
+      await Promise.all([first.reconcile(), second.reconcile()]);
+      await Promise.all([
+        first.restore(first.view),
+        second.restore(second.view),
+      ]);
+      expect(second.user).toEqual(alice.user);
+      isWritable = false;
+      channel.logout.mockRejectedValueOnce(new ApiError("OFFLINE"));
+
+      await first.logout();
+      await vi.waitFor(() => expect(second.user).toBeNull());
+      await second.reconcile(true);
+      const unfinished = second.view;
+      expect(unfinished).toMatchObject({
+        status: "logout-pending",
+        isStored: false,
+      });
+
+      isWritable = true;
+      const replacement = model();
+      channel.issue.mockReturnValueOnce(login.promise);
+      channel.refresh.mockResolvedValue(boris);
+      const opening = replacement.submit("login", {
+        ...credentials,
+        username: "Boris",
+      });
+      await vi.waitFor(() => expect(channel.issue).toHaveBeenCalledOnce());
+      const finishing = second.finishLogout(unfinished);
+      login.resolve(boris);
+      await Promise.all([opening, finishing]);
+      await second.finishLogout(unfinished);
+
+      expect(second.user).toEqual(boris.user);
+      expect(replacement.user).toEqual(boris.user);
+      expect(channel.logout).toHaveBeenCalledTimes(2);
+    } finally {
+      login.resolve(boris);
+      stopFirst();
+      stopSecond();
+    }
+  });
+
+  it("показывает незавершённый нативный выход до запроса обновления", async () => {
+    const { channel, tab } = fixture();
+    Object.assign(channel, {
+      hasPendingLogout: () => Promise.resolve(true),
+    });
+    const reopened = tab();
+
+    await reopened.session.reconcile();
+    await reopened.session.restore();
+
+    expect(reopened.view()).toEqual({ status: "logout-pending" });
+    expect(channel.refresh).not.toHaveBeenCalled();
   });
 
   it("оставляет выход доступным для повтора, когда сервер и запись отметки недоступны", async () => {
@@ -479,11 +780,11 @@ describe("Вход и выход", () => {
       generation: "session-a",
       phase: "ready",
     });
-    const { session, view } = tab();
+    const { session, view, open } = tab();
     channel.refresh.mockResolvedValue(token("Alice", 1));
     channel.logout.mockRejectedValueOnce(new ApiError("NETWORK_UNCERTAIN"));
     api.logoutAll.mockRejectedValueOnce(new ApiError("NETWORK_UNCERTAIN"));
-    await session.reconcile();
+    await open();
     const write = vi.spyOn(coordination, "write");
     write.mockImplementation(() => {
       throw new ApiError("STORAGE_ERROR");
@@ -515,11 +816,11 @@ describe("Вход и выход", () => {
       generation: "session-a",
       phase: "ready",
     });
-    const { session, view } = tab();
+    const { session, view, open } = tab();
     const current = token("Alice", 1);
     channel.refresh.mockResolvedValue(current);
 
-    await session.reconcile();
+    await open();
     await expect(session.logout(true)).resolves.toEqual({
       allUnconfirmed: false,
     });
@@ -547,7 +848,7 @@ describe("Вход и выход", () => {
       await cleanup.promise;
       throw new ApiError("NETWORK_UNCERTAIN");
     });
-    await first.session.reconcile();
+    await first.open();
 
     const logout = first.session.logout(true);
     await vi.waitFor(() => expect(channel.logout).toHaveBeenCalledOnce());

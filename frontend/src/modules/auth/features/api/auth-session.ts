@@ -37,6 +37,10 @@ export class AuthSession {
   #scope = new AbortController();
   #generation = "";
   #refreshing: Promise<IAccess | null> | null = null;
+  #profileCheck: { scope: AbortController; result: Promise<void> } | null =
+    null;
+  #hasActivated = false;
+  #confirmedGeneration: string | null = null;
   #changing = false;
   #view: TAuthView = { status: "loading" };
   private readonly api: Pick<ApiClient, "me" | "logoutAll">;
@@ -56,6 +60,39 @@ export class AuthSession {
     this.publish = publish;
   }
 
+  restore(): Promise<void> {
+    if (this.#view.status !== "restore-required") return Promise.resolve();
+
+    this.#confirmedGeneration = this.#generation;
+    return this.reconcile();
+  }
+
+  watchLogout(): () => void {
+    return (
+      this.coordination.watchLogout?.((generation) => {
+        let marker: ISessionMarker | undefined;
+        try {
+          marker = this.coordination.read();
+        } catch {
+          if (generation !== this.#generation) return;
+        }
+        if (marker) {
+          if (marker.generation !== generation || !this.canRestore(marker))
+            return;
+          this.observe(marker);
+        }
+        if (this.#view.status === "logout-pending") return;
+
+        this.clearAccess();
+        this.showLogoutState(
+          "logout-pending",
+          marker?.allUnconfirmed === true,
+          false,
+        );
+      }) ?? (() => {})
+    );
+  }
+
   async reconcile(verifyProfile = false, didRetry = false): Promise<void> {
     if (this.#changing) return;
     try {
@@ -63,9 +100,29 @@ export class AuthSession {
       this.observe(marker);
       if (this.#view.status === "logout-pending") return;
       if (this.#access) {
-        if (verifyProfile || this.#access.expiresAt <= Date.now())
-          await this.me();
+        const check = this.#profileCheck;
+        if (check?.scope === this.#scope) {
+          await check.result;
+        } else if (verifyProfile || this.#access.expiresAt <= Date.now()) {
+          const scope = this.#scope;
+          const result = this.checkProfile(scope);
+          this.#profileCheck = { scope, result };
+          try {
+            await result;
+          } finally {
+            if (this.#profileCheck?.result === result)
+              this.#profileCheck = null;
+          }
+        }
       } else if (this.canRestore(marker)) {
+        if (
+          marker.phase === "ready" &&
+          !marker.generation &&
+          !this.channel.hasPendingLogout
+        ) {
+          this.setView({ status: "guest" });
+          return;
+        }
         if (this.#view.status !== "loading")
           this.setView({ status: "loading" });
         await this.refresh();
@@ -204,6 +261,7 @@ export class AuthSession {
         isPendingStored =
           this.persistLogout({ ...pending, allUnconfirmed }) ||
           marker.phase === "logout-pending";
+        if (!isPendingStored) this.coordination.notifyLogout?.(generation);
 
         if (all && access) {
           try {
@@ -226,7 +284,6 @@ export class AuthSession {
         if (isAllConfirmed) this.showLogoutState("guest", false);
 
         try {
-          ensureOnline();
           await this.channel.logout();
         } catch (error) {
           if (!isAllConfirmed) throw error;
@@ -244,8 +301,7 @@ export class AuthSession {
     return { allUnconfirmed };
   }
 
-  async me(): Promise<void> {
-    const scope = this.#scope;
+  private async checkProfile(scope: AbortController): Promise<void> {
     try {
       const user = await this.withAccess(async ({ token, user }, signal) => {
         const profile = readUser(await this.api.me(token, signal));
@@ -341,6 +397,25 @@ export class AuthSession {
         return null;
       }
       if (marker.phase !== "ready") return null;
+      // A ready marker can survive both a failed logout write and a failed revoke.
+      if (
+        !this.#hasActivated &&
+        marker.generation !== this.#confirmedGeneration
+      ) {
+        const hasPendingLogout = await this.channel.hasPendingLogout?.();
+        this.assertCurrent(scope);
+        if (hasPendingLogout) {
+          this.showLogoutState(
+            "logout-pending",
+            marker.allUnconfirmed === true,
+          );
+        } else {
+          this.setView({
+            status: marker.generation ? "restore-required" : "guest",
+          });
+        }
+        return null;
+      }
 
       ensureOnline();
       this.write({ ...marker, phase: "refreshing" });
@@ -351,6 +426,17 @@ export class AuthSession {
           throw new ApiError("SESSION_CHANGED");
       } catch (error) {
         const failure = safeApiError(error);
+        if (failure.code === "LOGOUT_PENDING") {
+          this.persistLogout({ ...marker, phase: "logout-pending" });
+          if (!scope.signal.aborted) {
+            this.clearAccess();
+            this.showLogoutState(
+              "logout-pending",
+              marker.allUnconfirmed === true,
+            );
+          }
+          return null;
+        }
         const phase = isSessionRejected(failure)
           ? previous || marker.generation
             ? "expired"
@@ -432,6 +518,7 @@ export class AuthSession {
   private observe(marker: ISessionMarker): void {
     if (marker.generation !== this.#generation) {
       this.#generation = marker.generation;
+      this.#confirmedGeneration = null;
       this.clearAccess();
       this.setView({ status: "loading" });
     }
@@ -472,6 +559,7 @@ export class AuthSession {
   }
 
   private activate(access: IAccess): void {
+    this.#hasActivated = true;
     this.#access = access;
     this.setView({ status: "active", user: access.user });
   }

@@ -26,7 +26,26 @@ final class AuthVault {
     private final String alias;
     private final byte[] origin;
 
-    record Entry(String token, boolean spent) {}
+    enum Phase {
+        READY((byte) 0),
+        SPENT((byte) 1),
+        LOGOUT_PENDING((byte) 2);
+
+        private final byte code;
+
+        Phase(byte code) {
+            this.code = code;
+        }
+
+        static Phase decode(byte code) throws IOException {
+            for (Phase phase : values()) {
+                if (phase.code == code) return phase;
+            }
+            throw new IOException();
+        }
+    }
+
+    record Entry(String token, Phase phase) {}
 
     AuthVault(Context context, String origin) throws Exception {
         this.origin = origin.getBytes(StandardCharsets.UTF_8);
@@ -40,19 +59,8 @@ final class AuthVault {
     }
 
     Entry read() throws Exception {
-        if (!exists()) return null;
-
         try {
-            byte[] data = file.readFully();
-            if (data.length != NONCE_BYTES + 1 + TOKEN_BYTES + TAG_BYTES) throw new IOException();
-            SecretKey key = getKey(false);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(8 * TAG_BYTES, data, 0, NONCE_BYTES));
-            cipher.updateAAD(origin);
-            byte[] plain = cipher.doFinal(data, NONCE_BYTES, data.length - NONCE_BYTES);
-            String token = new String(plain, 1, TOKEN_BYTES, StandardCharsets.US_ASCII);
-            if (!isToken(token) || (plain[0] != 0 && plain[0] != 1)) throw new IOException();
-            return new Entry(token, plain[0] == 1);
+            return readEntry();
         } catch (Exception unreadable) {
             // The refresh secret cannot be recovered after loss of its key.
             clear();
@@ -61,12 +69,32 @@ final class AuthVault {
         }
     }
 
+    boolean hasPendingLogout() throws Exception {
+        Entry entry = readEntry();
+        return entry != null && entry.phase() == Phase.LOGOUT_PENDING;
+    }
+
+    private Entry readEntry() throws Exception {
+        if (!exists()) return null;
+
+        byte[] data = file.readFully();
+        if (data.length != NONCE_BYTES + 1 + TOKEN_BYTES + TAG_BYTES) throw new IOException();
+        SecretKey key = getKey(false);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(8 * TAG_BYTES, data, 0, NONCE_BYTES));
+        cipher.updateAAD(origin);
+        byte[] plain = cipher.doFinal(data, NONCE_BYTES, data.length - NONCE_BYTES);
+        String token = new String(plain, 1, TOKEN_BYTES, StandardCharsets.US_ASCII);
+        if (!isToken(token)) throw new IOException();
+        return new Entry(token, Phase.decode(plain[0]));
+    }
+
     void write(Entry entry) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, getKey(true));
         cipher.updateAAD(origin);
         byte[] plain = new byte[1 + TOKEN_BYTES];
-        plain[0] = entry.spent() ? (byte) 1 : (byte) 0;
+        plain[0] = entry.phase().code;
         System.arraycopy(entry.token().getBytes(StandardCharsets.US_ASCII), 0, plain, 1, TOKEN_BYTES);
         byte[] nonce = cipher.getIV();
         if (nonce.length != NONCE_BYTES) throw new IOException();

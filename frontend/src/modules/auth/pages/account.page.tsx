@@ -23,19 +23,17 @@ const AccountPage = observer(() => {
       <div className={s["auth-panel__body"]}>
         <h1 className={s["auth-panel__title"]}>Личный кабинет</h1>
         {auth.user ? (
-          <div className={s["auth-panel__private"]}>
-            <div className={s["auth-panel__body"]}>
-              <p>
-                Логин: <strong>{auth.user.username}</strong>
-              </p>
-              <div className={s["auth-panel__actions"]}>
-                <Button onClick={() => auth.logout()}>
-                  Выйти с этого устройства
-                </Button>
-                <Button color="outline" onClick={logoutAll}>
-                  Выйти со всех устройств
-                </Button>
-              </div>
+          <div className={`${s["auth-panel__body"]} auth-private`}>
+            <p>
+              Логин: <strong>{auth.user.username}</strong>
+            </p>
+            <div className={s["auth-panel__actions"]}>
+              <Button onClick={() => auth.logout()}>
+                Выйти с этого устройства
+              </Button>
+              <Button color="outline" onClick={logoutAll}>
+                Выйти со всех устройств
+              </Button>
             </div>
           </div>
         ) : (

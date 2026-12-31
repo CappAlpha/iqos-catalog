@@ -1,3 +1,4 @@
+import { observer } from "mobx-react-lite";
 import { useEffect } from "react";
 
 import { cartM } from "@/modules/cart/features/model/cartM";
@@ -7,7 +8,7 @@ import { CartHistory } from "@/modules/cart/features/ui/CartHistory";
 
 import s from "./CartPage.module.scss";
 
-const CartPage = () => {
+const CartPage = observer(() => {
   useEffect(() => {
     void cartM.checkStoredAvailability();
   }, []);
@@ -15,10 +16,12 @@ const CartPage = () => {
   return (
     <main className={s.root}>
       <CartHeader />
-      <CartBlock />
+      <div className={cartM.ownerId ? "auth-private" : undefined}>
+        <CartBlock />
+      </div>
       <CartHistory />
     </main>
   );
-};
+});
 
 export default CartPage;

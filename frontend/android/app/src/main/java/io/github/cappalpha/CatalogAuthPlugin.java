@@ -27,7 +27,10 @@ public final class CatalogAuthPlugin extends Plugin {
     @PluginMethod
     public void exchange(PluginCall call) {
         String action = call.getString("action", "");
-        if (!"login".equals(action) && !"register".equals(action) && !"refresh".equals(action) && !"logout".equals(action)) {
+        if (
+            !"login".equals(action) && !"register".equals(action) && !"refresh".equals(action) &&
+            !"logout".equals(action) && !"logout-status".equals(action)
+        ) {
             call.reject("Unsupported auth operation", "UNAVAILABLE");
             return;
         }
@@ -49,6 +52,11 @@ public final class CatalogAuthPlugin extends Plugin {
         AuthVault.Entry entry;
         try {
             vault = new AuthVault(getContext(), origin);
+            if ("logout-status".equals(action)) {
+                var body = new JSObject().put("pending", vault.hasPendingLogout());
+                call.resolve(new JSObject().put("status", 200).put("body", body));
+                return;
+            }
             entry = vault.read();
         } catch (Exception error) {
             rejectStorage(call);
@@ -70,15 +78,20 @@ public final class CatalogAuthPlugin extends Plugin {
             call.resolve(new JSObject().put("status", 204));
             return;
         }
-        if (!markSpent(call, vault, entry)) return;
+        if (entry.phase() != AuthVault.Phase.LOGOUT_PENDING) {
+            try {
+                vault.write(new AuthVault.Entry(entry.token(), AuthVault.Phase.LOGOUT_PENDING));
+            } catch (Exception ignored) {
+                // A readable secret can still be revoked when the vault cannot be written.
+            }
+        }
 
         var response = revoke(http, entry.token());
         if (response.status() == 204) {
             try {
                 vault.clear();
-            } catch (IOException error) {
-                rejectStorage(call);
-                return;
+            } catch (IOException ignored) {
+                // The server has already revoked the session even if local cleanup fails.
             }
         }
         deliverStatus(call, response);
@@ -89,7 +102,11 @@ public final class CatalogAuthPlugin extends Plugin {
             resolveError(call, 401, "SESSION_INVALID");
             return;
         }
-        if (entry.spent()) {
+        if (entry.phase() == AuthVault.Phase.LOGOUT_PENDING) {
+            call.reject("Device logout is not confirmed", "LOGOUT_PENDING");
+            return;
+        }
+        if (entry.phase() == AuthVault.Phase.SPENT) {
             rejectStorage(call);
             return;
         }
@@ -142,10 +159,10 @@ public final class CatalogAuthPlugin extends Plugin {
     }
 
     private static boolean markSpent(PluginCall call, AuthVault vault, AuthVault.Entry entry) {
-        if (entry.spent()) return true;
+        if (entry.phase() != AuthVault.Phase.READY) return true;
         try {
             // If the process dies after sending refresh, the old token is usable only for logout.
-            vault.write(new AuthVault.Entry(entry.token(), true));
+            vault.write(new AuthVault.Entry(entry.token(), AuthVault.Phase.SPENT));
             return true;
         } catch (Exception error) {
             rejectStorage(call);
@@ -166,7 +183,7 @@ public final class CatalogAuthPlugin extends Plugin {
                 .put("accessToken", body.getString("accessToken"))
                 .put("tokenType", body.getString("tokenType"))
                 .put("expiresIn", body.getInt("expiresIn"));
-            vault.write(new AuthVault.Entry(token, false));
+            vault.write(new AuthVault.Entry(token, AuthVault.Phase.READY));
             call.resolve(new JSObject().put("status", response.status()).put("body", publicBody));
         } catch (Exception failure) {
             try {

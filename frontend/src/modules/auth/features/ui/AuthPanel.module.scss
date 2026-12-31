@@ -41,7 +41,3 @@
 .auth-panel__error {
   color: var(--additional-red);
 }
-
-:global(html[data-auth-check]) .auth-panel__private {
-  visibility: hidden;
-}

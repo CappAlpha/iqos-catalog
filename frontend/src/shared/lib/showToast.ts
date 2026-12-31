@@ -8,7 +8,15 @@ interface IToastOptions {
   action?: () => void;
   duration?: ToastT["duration"];
   position?: ToastT["position"];
+  toasterId?: string;
 }
+
+export const dismissToastGroup = (toasterId: string): void => {
+  for (const notification of toast.getToasts()) {
+    if ("toasterId" in notification && notification.toasterId === toasterId)
+      toast.dismiss(notification.id);
+  }
+};
 
 export const showToast = ({
   title,
@@ -18,6 +26,7 @@ export const showToast = ({
   action,
   duration = 5000,
   position,
+  toasterId,
 }: IToastOptions) => {
   const options: ExternalToast = {
     duration,
@@ -25,6 +34,10 @@ export const showToast = ({
 
   if (position !== undefined) {
     options.position = position;
+  }
+
+  if (toasterId !== undefined) {
+    options.toasterId = toasterId;
   }
 
   if (description) {

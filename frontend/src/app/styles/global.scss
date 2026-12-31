@@ -92,6 +92,14 @@ body[data-no-scroll="true"] {
   overflow: hidden;
 }
 
+html[data-auth-check] .auth-private {
+  display: none;
+}
+
+html[data-auth-check]::view-transition-old(*) {
+  display: none;
+}
+
 ::selection {
   background-color: var(--accent-color);
   color: var(--dark-gray);

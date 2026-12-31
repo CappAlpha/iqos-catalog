@@ -1,4 +1,5 @@
 import { reaction } from "mobx";
+import { observer } from "mobx-react-lite";
 import { queryClient } from "mobx-tanstack-query/preset";
 import { Suspense, useEffect } from "react";
 import { preconnect, prefetchDNS } from "react-dom";
@@ -37,6 +38,22 @@ const checkForAndroidUpdate = () => {
       console.error("Ошибка проверки обновления приложения", error);
     });
 };
+
+const AppToaster = observer(() => (
+  <div className="toast-layer">
+    <Toaster position="top-center" richColors className="toast-root" />
+    <div className="auth-private">
+      <Toaster
+        id={cartM.ownerToasterId ?? "inactive-cart"}
+        position="bottom-center"
+        hotkey={["altKey", "shiftKey", "KeyT"]}
+        mobileOffset={{ bottom: "calc(var(--bottom-nav-height) + 16px)" }}
+        richColors
+        className="toast-root"
+      />
+    </div>
+  </div>
+));
 
 const App = () => {
   preconnect(IQOS_ORIGIN);
@@ -80,9 +97,7 @@ const App = () => {
           </Suspense>
         </OrdersContext>
       </AuthContext>
-      <div className="toast-layer">
-        <Toaster position="top-center" richColors className="toast-root" />
-      </div>
+      <AppToaster />
     </>
   );
 };

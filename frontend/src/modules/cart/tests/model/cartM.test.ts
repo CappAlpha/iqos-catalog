@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn<(key: string) => Promise<{ value: string | null }>>(),
   set: vi.fn<(key: string, value: string) => Promise<void>>(),
   toast: vi.fn<typeof showToast>(),
+  dismissToastGroup: vi.fn<(group: string) => void>(),
   send: vi.fn<TCreateOrder>(),
 }));
 
@@ -27,7 +28,10 @@ vi.mock("../../features/lib/getStorage", async (importOriginal) => ({
   ...(await importOriginal<{ withCartLock: typeof withCartLock }>()),
   storage: mocks,
 }));
-vi.mock("@/shared/lib/showToast", () => ({ showToast: mocks.toast }));
+vi.mock("@/shared/lib/showToast", () => ({
+  showToast: mocks.toast,
+  dismissToastGroup: mocks.dismissToastGroup,
+}));
 
 const pack: TProduct = {
   productId: "BV004454",
@@ -418,6 +422,43 @@ it("исключает удаляемый вариант из оформлени
   expect(signal).toBeInstanceOf(AbortSignal);
   expect(cart.recentOrderId).toBe(receipt.id);
   expect(cart.items).toHaveLength(0);
+});
+
+it("закрывает уведомления заказа и корзины после смены владельца", async () => {
+  const { cart, signIn, store } = makeCart();
+  await store.access("owner-a", () => ({
+    cart: { items: [{ product: pack, quantity: 2 }], attempt: null },
+    guest: [],
+  }));
+  await signIn();
+  cart.addToCart(block, { isFromCheckoutCatalog: true });
+  await vi.runAllTimersAsync();
+  const added = mocks.toast.mock.lastCall?.[0];
+  await cart.checkout();
+  const ordered = mocks.toast.mock.lastCall?.[0];
+
+  await signIn("owner-b");
+  cart.addToCart(pack, { isFromCheckoutCatalog: true });
+  const nextOwner = mocks.toast.mock.lastCall?.[0];
+  cart.setOwner(null, null);
+  await vi.waitFor(() => expect(cart.isInitialized).toBe(true));
+  cart.addToCart(pack, { isFromCheckoutCatalog: true });
+  const guest = mocks.toast.mock.lastCall?.[0];
+
+  const oldGroup = mocks.dismissToastGroup.mock.calls[0]?.[0];
+  const nextGroup = mocks.dismissToastGroup.mock.calls[1]?.[0];
+  expect(oldGroup).toEqual(expect.any(String));
+  expect(nextGroup).toEqual(expect.any(String));
+  expect(nextGroup).not.toBe(oldGroup);
+  expect(added).toMatchObject({ description: block.name, toasterId: oldGroup });
+  expect(ordered).toMatchObject({ toasterId: oldGroup });
+  expect(ordered?.description).toContain(receipt.id);
+  expect(nextOwner).toMatchObject({
+    description: pack.name,
+    toasterId: nextGroup,
+  });
+  expect(guest).toMatchObject({ description: pack.name });
+  expect(guest).not.toHaveProperty("toasterId");
 });
 
 it("ждёт нового подтверждения количества, сохранённого в другой вкладке", async () => {

@@ -9,10 +9,18 @@ import s from "./AuthPanel.module.scss";
 
 export const SessionNotice = observer(() => {
   const auth = useAuth();
+  const { view } = auth;
 
-  switch (auth.view.status) {
+  switch (view.status) {
     case "loading":
       return <p role="status">Проверяем сессию…</p>;
+    case "restore-required":
+      return (
+        <div className={s["auth-panel__actions"]}>
+          <p role="status">Подтвердите восстановление сохранённого входа.</p>
+          <Button onClick={() => auth.restore(view)}>Восстановить вход</Button>
+        </div>
+      );
     case "unavailable":
       return (
         <div className={s["auth-panel__actions"]}>
@@ -29,10 +37,10 @@ export const SessionNotice = observer(() => {
             Выход с устройства не подтверждён. Повторите после восстановления
             связи.
           </p>
-          {auth.view.isStored === false && (
+          {view.isStored === false && (
             <p>
-              Не удалось сохранить отметку о выходе. Оставьте эту страницу
-              открытой до подтверждения.
+              Не удалось сохранить отметку о выходе. Завершите выход на этой
+              странице, когда восстановится связь.
             </p>
           )}
           {auth.allUnconfirmed && (
@@ -40,7 +48,10 @@ export const SessionNotice = observer(() => {
               Для выхода со всех устройств войдите снова и повторите действие.
             </p>
           )}
-          <Button loading={auth.isSubmitting} onClick={() => auth.logout()}>
+          <Button
+            loading={auth.isSubmitting}
+            onClick={() => auth.finishLogout(view)}
+          >
             Завершить выход
           </Button>
         </div>

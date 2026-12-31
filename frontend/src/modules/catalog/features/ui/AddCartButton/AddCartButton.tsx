@@ -92,6 +92,16 @@ export const AddCartButton = observer(
       );
     }
 
-    return <div onClick={(event) => event.stopPropagation()}>{control}</div>;
+    const isPrivate =
+      cartM.ownerId !== null && !onConfirmVariant && isAvailable;
+
+    return (
+      <div
+        className={isPrivate ? "auth-private" : undefined}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {control}
+      </div>
+    );
   },
 );

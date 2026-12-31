@@ -5,10 +5,13 @@ import { ApiError, apiError } from "@/shared/api";
 import type { ICredentials, TCredentialAction } from "../model/types";
 import { RegistrationStorageError, type IAuthChannel } from "./auth-channel";
 
+type TNativeAuthAction =
+  TCredentialAction | "refresh" | "logout" | "logout-status";
+
 interface INativeAuthPlugin {
   exchange(options: {
     origin: string;
-    action: TCredentialAction | "refresh" | "logout";
+    action: TNativeAuthAction;
     username?: string;
     password?: string;
   }): Promise<{ status: number; body?: unknown }>;
@@ -16,9 +19,9 @@ interface INativeAuthPlugin {
 
 const NativeAuth = registerPlugin<INativeAuthPlugin>("CatalogAuth");
 
-export function createNativeChannel(origin: string): IAuthChannel {
+export function createNativeChannel(origin: string) {
   const exchange = async (
-    action: TCredentialAction | "refresh" | "logout",
+    action: TNativeAuthAction,
     credentials?: ICredentials,
   ) => {
     if (!Capacitor.isPluginAvailable("CatalogAuth"))
@@ -41,7 +44,8 @@ export function createNativeChannel(origin: string): IAuthChannel {
             throw new RegistrationStorageError();
           throw new ApiError("STORAGE_ERROR");
         }
-        if (error.code === "UNAVAILABLE") throw new ApiError("UNAVAILABLE");
+        if (error.code === "UNAVAILABLE" || error.code === "LOGOUT_PENDING")
+          throw new ApiError(error.code);
       }
       throw new ApiError("NETWORK_UNCERTAIN");
     }
@@ -60,5 +64,17 @@ export function createNativeChannel(origin: string): IAuthChannel {
     logout: async () => {
       await exchange("logout");
     },
-  };
+    hasPendingLogout: async () => {
+      const body = await exchange("logout-status");
+      if (
+        typeof body !== "object" ||
+        body === null ||
+        !("pending" in body) ||
+        typeof body.pending !== "boolean"
+      ) {
+        throw new ApiError("BAD_RESPONSE");
+      }
+      return body.pending;
+    },
+  } satisfies IAuthChannel;
 }

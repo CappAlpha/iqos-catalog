@@ -42,7 +42,7 @@ export const CartHistory = observer(() => {
     !isCurrentOwner || state.status === "idle" || state.status === "loading";
 
   return (
-    <section className={s.private}>
+    <section className={`${s.private} auth-private`}>
       <h2 className={s.title}>История заказов</h2>
       {isLoading && (
         <p role="status">
