@@ -4,8 +4,12 @@ import type { Knex } from "knex";
 
 const BUSY_TIMEOUT_MS = 250;
 
-interface ISqliteConnection {
+export interface ISqliteConnection {
+    readonly open: boolean;
+    readonly inTransaction: boolean;
     pragma(source: string, options?: { simple: boolean }): unknown;
+    exec(source: string): void;
+    close(): void;
 }
 
 export function createDatabase(filename: string): Knex {
@@ -18,6 +22,7 @@ export function createDatabase(filename: string): Knex {
         pool: {
             min: 0,
             max: 1,
+            validate: (connection: ISqliteConnection) => connection.open && !connection.inTransaction,
             afterCreate(
                 connection: ISqliteConnection,
                 done: (error: Error | null, connection: ISqliteConnection) => void,

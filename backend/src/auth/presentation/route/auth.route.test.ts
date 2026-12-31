@@ -4,8 +4,9 @@ import { createAuthEnv } from "#src/config/testing/auth-env.fixture";
 import { createTemporaryDatabase } from "#src/shared/database/testing/temporary-database.fixture";
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from "fastify";
 import { decodeJwt } from "jose";
+import type { Knex } from "knex";
 import { PassThrough } from "node:stream";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const PASSWORD = "  Пароль для теста 🌙 7Qz  ";
 const WRONG_PASSWORD = "Another credential 2Mb";
@@ -567,6 +568,75 @@ describe("HTTP API аккаунта", () => {
             expect(result.headers["set-cookie"]).toEqual(expect.stringContaining(`${CookieName}=; Max-Age=0;`));
             expect(result.body).toBe("");
         }
+    });
+
+    it("в DELETE сохраняет исходный refresh после занятого COMMIT и принимает его повторно", async () => {
+        const { database } = fixture;
+        expect(await database.raw("PRAGMA journal_mode = DELETE")).toEqual([{ journal_mode: "delete" }]);
+        const registered = await post(`${NativePath}/register`, { username: "Buyer", password: PASSWORD });
+        expect(registered.statusCode).toBe(201);
+        const { refreshToken } = registered.json<INativeTokens>();
+
+        await database.transaction(async (reader) => {
+            expect(await reader("refresh_tokens").pluck("used_at")).toEqual([null]);
+
+            const failed = await post(`${NativePath}/refresh`, { refreshToken });
+
+            expectError(failed, 503, "DATABASE_UNAVAILABLE");
+            expect(await reader("refresh_tokens").pluck("used_at")).toEqual([null]);
+        });
+        expect(await database("refresh_tokens").pluck("used_at")).toEqual([null]);
+
+        const next = await post(`${NativePath}/refresh`, { refreshToken });
+
+        expect(next.statusCode).toBe(200);
+        expect(next.json<INativeTokens>().refreshToken).not.toBe(refreshToken);
+        expect(await database("refresh_tokens").orderBy("used_at", "desc").pluck("used_at")).toEqual([
+            expect.any(String),
+            null,
+        ]);
+    });
+
+    it.each([
+        { stage: "COMMIT", isRollbackFailed: false },
+        { stage: "COMMIT и ROLLBACK", isRollbackFailed: true },
+    ])("в WAL после отказа $stage сохраняет поколение и позволяет выйти", async ({ isRollbackFailed }) => {
+        const { database } = fixture;
+        expect(await database.raw("PRAGMA journal_mode = WAL")).toEqual([{ journal_mode: "wal" }]);
+        const registered = await post(`${NativePath}/register`, { username: "Buyer", password: PASSWORD });
+        expect(registered.statusCode).toBe(201);
+        const { accessToken, refreshToken } = registered.json<INativeTokens>();
+        await database.raw(`CREATE TABLE refresh_constraint_fixture (
+                refresh_id TEXT NOT NULL REFERENCES refresh_tokens(id) DEFERRABLE INITIALLY DEFERRED
+            )`);
+        await database.raw(`CREATE TRIGGER reject_refresh_at_commit AFTER INSERT ON refresh_tokens
+                BEGIN INSERT INTO refresh_constraint_fixture (refresh_id) VALUES ('missing'); END`);
+        const failedStatements: string[] = [];
+        if (isRollbackFailed) {
+            const client = built.database.client as Knex.Client;
+            const connection = (await client.acquireConnection()) as { exec(source: string): void };
+            try {
+                vi.spyOn(connection, "exec").mockImplementationOnce((statement) => {
+                    failedStatements.push(statement);
+                    throw new Error("Fixture rollback failure");
+                });
+            } finally {
+                await client.releaseConnection(connection);
+            }
+        }
+
+        const failed = await post(`${NativePath}/refresh`, { refreshToken });
+
+        expectError(failed, 500, "INTERNAL_ERROR");
+        if (isRollbackFailed) expect(failedStatements).toEqual(["ROLLBACK"]);
+        expect(await database("refresh_tokens").pluck("used_at")).toEqual([null]);
+        expect(await database("refresh_constraint_fixture").select("refresh_id")).toEqual([]);
+        await database.raw("DROP TRIGGER reject_refresh_at_commit");
+
+        const logout = await post(`${NativePath}/logout`, { refreshToken });
+
+        expect(logout.statusCode).toBe(204);
+        expectError(await me(bearer(accessToken)), 401, "SESSION_INVALID");
     });
 
     it("после потери ответа на refresh отзывает сессию при повторе старого значения", async () => {

@@ -11,9 +11,11 @@ import type { Knex } from "knex";
 
 export const MIGRATIONS_TABLE = "knex_migrations";
 
+export const LegacyOrdersMigration = { name: "001-create-orders", up: createOrders, down: dropOrders };
+
 // Knex must see the same migration name from both the source tree and the build.
 const Migrations = [
-    { name: "001-create-orders", up: createOrders, down: dropOrders },
+    LegacyOrdersMigration,
     { name: "002-create-accounts", up: createAccounts, down: dropAccounts },
     { name: "003-create-authorization", up: createAuthorization, down: dropAuthorization },
 ];
