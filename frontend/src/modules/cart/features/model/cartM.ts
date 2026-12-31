@@ -699,17 +699,17 @@ export class CartM {
     const scope = this.#scope;
     const transfer = this.guestTransfer;
     if (!this.canModify || !transfer || transfer.exceedsLimit) return;
-    const guest = toJS(this.guestItems);
-    const items = toJS(transfer.items);
+    const confirmedPersonal = this.items.map((item) => toJS(item));
+    const confirmedGuest = toJS(this.guestItems);
+    const cart = { items: toJS(transfer.items), attempt: null };
     this.isWorking = true;
     try {
       await this.#storageWriteQueue;
-      const cart = { items, attempt: null };
       const snapshot = await this.#storage.access(scope.ownerId, (latest) =>
         scope === this.#scope &&
-        scope.stored &&
-        isSameCartState(scope.stored, latest.cart) &&
-        isSameCartItems(latest.guest, guest)
+        !latest.cart.attempt &&
+        isSameCartItems(latest.cart.items, confirmedPersonal) &&
+        isSameCartItems(latest.guest, confirmedGuest)
           ? { cart, guest: [] }
           : null,
       );
@@ -903,6 +903,9 @@ export class CartM {
       return;
 
     const pending = this.pendingAttempt;
+    const confirmedItems = new Map(
+      this.items.map((item) => [cartItemKey(item), item.quantity]),
+    );
     this.isWorking = true;
     try {
       await this.#storageWriteQueue;
@@ -925,7 +928,7 @@ export class CartM {
         }
         const attempt =
           latest.cart.attempt ??
-          (await this.prepareCheckout(scope, ownerId, origin));
+          (await this.prepareCheckout(scope, ownerId, origin, confirmedItems));
         if (!attempt || scope !== this.#scope) return;
 
         let outcome: TOrderReceipt | ApiError;
@@ -978,6 +981,7 @@ export class CartM {
     scope: TCartScope,
     ownerId: string,
     origin: string,
+    confirmedItems: ReadonlyMap<string, number>,
   ) {
     const check = await this.checkCatalog(scope);
     if (
@@ -989,8 +993,19 @@ export class CartM {
     )
       return null;
 
+    const items = this.items;
+    if (
+      confirmedItems.size !== items.length ||
+      items.some(
+        (item) => confirmedItems.get(cartItemKey(item)) !== item.quantity,
+      )
+    ) {
+      this.notifyCartChanged();
+      return null;
+    }
+
     const cart: TCartState = {
-      items: this.items.map((item) => toJS(item)),
+      items: items.map((item) => toJS(item)),
       attempt: {
         origin,
         ownerId,
@@ -1029,6 +1044,10 @@ export class CartM {
     snapshot: Awaited<ReturnType<CartStorage["access"]>>,
   ) {
     runInAction(() => this.applySnapshot(snapshot));
+    this.notifyCartChanged();
+  }
+
+  private notifyCartChanged() {
     showToast({
       title: "Корзина изменилась. Проверьте её перед продолжением.",
       type: "warning",

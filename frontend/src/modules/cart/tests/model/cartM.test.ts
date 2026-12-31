@@ -14,7 +14,7 @@ import { CartStorage } from "../../features/lib/cart-storage";
 import type { withCartLock } from "../../features/lib/getStorage";
 import { CartM } from "../../features/model/cartM";
 import { CART_STORAGE_KEY } from "../../features/model/constants";
-import type { TOrderReceipt } from "../../features/model/types";
+import type { TCartItem, TOrderReceipt } from "../../features/model/types";
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn<(key: string) => Promise<{ value: string | null }>>(),
@@ -100,6 +100,29 @@ const makeCart = (stand: string = origin) => {
     });
   };
   return { cart, refresh, signIn, store };
+};
+
+const makeCartPair = async (items: TCartItem[], guest: TCartItem[] = []) => {
+  const first = makeCart();
+  const second = makeCart();
+  await first.store.access("owner-a", () => ({
+    cart: { items, attempt: null },
+    guest,
+  }));
+  await first.signIn();
+  await second.signIn();
+  return { first, second };
+};
+
+const holdNextCartWrite = () => {
+  const started = Promise.withResolvers<void>();
+  const write = Promise.withResolvers<void>();
+  mocks.set.mockImplementationOnce(async (_key, value) => {
+    started.resolve();
+    await write.promise;
+    readStoredCart(value);
+  });
+  return { started: started.promise, release: write.resolve };
 };
 
 beforeEach(() => {
@@ -397,6 +420,78 @@ it("исключает удаляемый вариант из оформлени
   expect(cart.items).toHaveLength(0);
 });
 
+it("ждёт нового подтверждения количества, сохранённого в другой вкладке", async () => {
+  const { first, second } = await makeCartPair([
+    { product: pack, quantity: 1 },
+  ]);
+  const write = holdNextCartWrite();
+  second.cart.setQuantity(pack.variantId, 4);
+  await write.started;
+  first.cart.setQuantity(pack.variantId, 2);
+  const confirmedTotal = first.cart.totalPriceMinor;
+
+  const checkout = first.cart.checkout();
+  write.release();
+  await checkout;
+
+  expect(confirmedTotal).toBe(42030);
+  expect(mocks.send).not.toHaveBeenCalled();
+  expect(first.cart.getCartItem(pack.variantId)?.quantity).toBe(4);
+  expect(first.cart.totalPriceMinor).toBe(84060);
+  expect((await first.store.access("owner-a")).cart.attempt).toBeNull();
+
+  await first.cart.checkout();
+
+  expect(mocks.send).toHaveBeenCalledOnce();
+  expect(mocks.send.mock.lastCall?.[1].items).toEqual([
+    { variantId: pack.variantId, quantity: 4 },
+  ]);
+});
+
+it("ждёт нового подтверждения после удаления варианта в другой вкладке", async () => {
+  const { first, second } = await makeCartPair([
+    { product: pack, quantity: 1 },
+    { product: block, quantity: 1 },
+  ]);
+  const write = holdNextCartWrite();
+  second.cart.removeFromCart(block.variantId);
+  await write.started;
+  first.cart.setQuantity(block.variantId, 2);
+
+  const checkout = first.cart.checkout();
+  write.release();
+  await checkout;
+
+  expect(mocks.send).not.toHaveBeenCalled();
+  expect(first.cart.items.map(cartItemKey)).toEqual([pack.variantId]);
+  expect(first.cart.totalPriceMinor).toBe(21015);
+
+  await first.cart.checkout();
+
+  expect(mocks.send).toHaveBeenCalledOnce();
+  expect(mocks.send.mock.lastCall?.[1].items).toEqual([
+    { variantId: pack.variantId, quantity: 1 },
+  ]);
+});
+
+it("оформляет своё изменение количества с первого клика после записи", async () => {
+  const { first } = await makeCartPair([{ product: pack, quantity: 1 }]);
+  const write = holdNextCartWrite();
+  first.cart.setQuantity(pack.variantId, 2);
+  await write.started;
+
+  const checkout = first.cart.checkout();
+  const sendsBeforeWrite = mocks.send.mock.calls.length;
+  write.release();
+  await checkout;
+
+  expect(sendsBeforeWrite).toBe(0);
+  expect(mocks.send).toHaveBeenCalledOnce();
+  expect(mocks.send.mock.lastCall?.[1].items).toEqual([
+    { variantId: pack.variantId, quantity: 2 },
+  ]);
+});
+
 it("ждёт нового подтверждения при изменении цены во время проверки", async () => {
   const { cart, signIn, refresh } = makeCart();
   await signIn();
@@ -568,6 +663,104 @@ it("при отказе в праве прекращает повтор и со�
   expect(cart.pendingAttempt).toBeNull();
   expect(cart.getCartItem(pack.variantId)?.quantity).toBe(2);
   expect(mocks.send).toHaveBeenCalledOnce();
+});
+
+it("пересчитывает перенос после изменения личной корзины в другой вкладке", async () => {
+  const item = { product: pack, quantity: 1 };
+  const { first, second } = await makeCartPair([item], [item]);
+  const write = holdNextCartWrite();
+  second.cart.setQuantity(pack.variantId, 4);
+  await write.started;
+  first.cart.setQuantity(pack.variantId, 2);
+  const confirmedQuantity = first.cart.guestTransfer?.overlaps[0]?.quantity;
+
+  const transfer = first.cart.transferGuestItems();
+  write.release();
+  await transfer;
+
+  expect(confirmedQuantity).toBe(3);
+  const latest = await first.store.access("owner-a");
+  expect(latest.cart.items[0]?.quantity).toBe(4);
+  expect(latest.guest[0]?.quantity).toBe(1);
+  expect(first.cart.guestTransfer?.overlaps[0]?.quantity).toBe(5);
+
+  await first.cart.transferGuestItems();
+
+  const merged = await first.store.access("owner-a");
+  expect(merged.cart.items[0]?.quantity).toBe(5);
+  expect(merged.guest).toEqual([]);
+});
+
+it.each([
+  { guestQuantity: 3, total: 4, exceedsLimit: false },
+  { guestQuantity: 998, total: 999, exceedsLimit: false },
+  { guestQuantity: 999, total: 1000, exceedsLimit: true },
+])(
+  "пересчитывает перенос после изменения гостевого количества на $guestQuantity",
+  async ({ guestQuantity, total, exceedsLimit }) => {
+    const item = { product: pack, quantity: 1 };
+    const { first } = await makeCartPair([item], [item]);
+    const guest = makeCart().cart;
+    await guest.loadStore();
+    const write = holdNextCartWrite();
+    guest.setQuantity(pack.variantId, guestQuantity);
+    await write.started;
+
+    const transfer = first.cart.transferGuestItems();
+    write.release();
+    await transfer;
+
+    const latest = await first.store.access("owner-a");
+    expect(latest.cart.items[0]?.quantity).toBe(1);
+    expect(latest.guest[0]?.quantity).toBe(guestQuantity);
+    expect(first.cart.guestTransfer?.overlaps[0]?.quantity).toBe(total);
+    expect(first.cart.guestTransfer?.exceedsLimit).toBe(exceedsLimit);
+
+    await first.cart.transferGuestItems();
+
+    const updated = await first.store.access("owner-a");
+    expect(updated.cart.items[0]?.quantity).toBe(exceedsLimit ? 1 : total);
+    expect(updated.guest.map(({ quantity }) => quantity)).toEqual(
+      exceedsLimit ? [guestQuantity] : [],
+    );
+  },
+);
+
+it("переносит товары с первого подтверждения после своего изменения количества", async () => {
+  const item = { product: pack, quantity: 1 };
+  const { first } = await makeCartPair([item], [item]);
+  const write = holdNextCartWrite();
+  first.cart.setQuantity(pack.variantId, 2);
+  await write.started;
+
+  const transfer = first.cart.transferGuestItems();
+  write.release();
+  await transfer;
+
+  const updated = await first.store.access("owner-a");
+  expect(updated.cart.items[0]?.quantity).toBe(3);
+  expect(updated.guest).toEqual([]);
+});
+
+it("при отказе записи сохраняет обе корзины и переносит товары один раз после повтора", async () => {
+  const item = { product: pack, quantity: 1 };
+  const { first } = await makeCartPair([item], [item]);
+  mocks.set.mockRejectedValueOnce(new Error("quota"));
+
+  await first.cart.transferGuestItems();
+
+  const beforeRetry = await first.store.access("owner-a");
+  expect(beforeRetry.cart.items[0]?.quantity).toBe(1);
+  expect(beforeRetry.guest[0]?.quantity).toBe(1);
+  expect(first.cart.guestTransfer?.overlaps[0]?.quantity).toBe(2);
+
+  await first.cart.transferGuestItems();
+  await first.cart.transferGuestItems();
+
+  const updated = await first.store.access("owner-a");
+  expect(updated.cart.items[0]?.quantity).toBe(2);
+  expect(updated.guest).toEqual([]);
+  expect(first.cart.guestTransfer).toBeNull();
 });
 
 it("в двух вкладках переносит гостевые товары и завершает повтор только один раз", async () => {
