@@ -1060,23 +1060,23 @@ export class CartM {
         if (!isReplay) return true;
         this.showCheckoutDenial();
         return false;
+      case "CHECKOUT_UNAVAILABLE":
+      case "CATALOG_UNAVAILABLE":
+        if (!isReplay) return true;
+        break;
       case "CATALOG_CHANGED":
       case "ITEM_UNAVAILABLE":
       case "REQUEST_ID_CONFLICT":
-      case "CHECKOUT_UNAVAILABLE":
-      case "CATALOG_UNAVAILABLE":
       case "VALIDATION_ERROR":
       case "PAYLOAD_TOO_LARGE":
         return true;
-      default:
-        showToast({
-          title: "Не удалось подтвердить результат заказа",
-          description:
-            "Когда связь восстановится, повторите сохранённую попытку.",
-          type: "warning",
-        });
-        return false;
     }
+    showToast({
+      title: "Не удалось подтвердить результат заказа",
+      description: "Когда связь восстановится, повторите сохранённую попытку.",
+      type: "warning",
+    });
+    return false;
   }
 
   private async finishCheckout(scope: TCartScope, result: TResolvedCheckout) {

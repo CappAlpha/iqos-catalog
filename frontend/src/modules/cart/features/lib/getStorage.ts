@@ -1,9 +1,16 @@
 import type { PreferencesPlugin } from "@capacitor/preferences";
 
-import { IS_CAPACITOR } from "@/shared/config/platform";
+import { IS_ANDROID, IS_CAPACITOR } from "@/shared/config/platform";
+
+import { CART_STORAGE_KEY } from "../model/constants";
 
 let modulePromise: Promise<{ Preferences: PreferencesPlugin }> | undefined;
 const queues = new Map<string, Promise<void>>();
+
+const loadAndroidCart = (key: string) =>
+  import.meta.env.MODE === "capacitor" && IS_ANDROID && key === CART_STORAGE_KEY
+    ? import("./android-cart-storage")
+    : undefined;
 
 const loadPreferencesModule = () => {
   if (import.meta.env.MODE !== "capacitor" || !IS_CAPACITOR) {
@@ -20,6 +27,12 @@ const loadPreferencesModule = () => {
 
 export const storage = {
   async get(key: string): Promise<{ value: string | null }> {
+    const loadingAndroidCart = loadAndroidCart(key);
+    if (loadingAndroidCart) {
+      const { catalogCart } = await loadingAndroidCart;
+      return catalogCart.get();
+    }
+
     const loadingPreferences = loadPreferencesModule();
     if (loadingPreferences) {
       const { Preferences } = await loadingPreferences;
@@ -30,6 +43,12 @@ export const storage = {
   },
 
   async set(key: string, value: string): Promise<void> {
+    const loadingAndroidCart = loadAndroidCart(key);
+    if (loadingAndroidCart) {
+      const { catalogCart } = await loadingAndroidCart;
+      return catalogCart.set({ value });
+    }
+
     const loadingPreferences = loadPreferencesModule();
     if (loadingPreferences) {
       const { Preferences } = await loadingPreferences;

@@ -408,6 +408,48 @@ describe("API оформления и личной истории заказов
         }
     });
 
+    it.each([true, false])("после 503 повторяет исходный UUID, первый заказ записан: %s", async (isSaved) => {
+        const { accessToken } = await authenticate("buyer");
+        const body = await fromCatalog();
+        const snapshot = await built.catalog.getCatalog();
+        const other = await buildApp(env);
+        const feedStarted = Promise.withResolvers<void>();
+        const feed = Promise.withResolvers<ICatalogSnapshot | null>();
+        vi.spyOn(built.catalog, "getForCheckout").mockImplementationOnce(() => {
+            feedStarted.resolve();
+            return feed.promise;
+        });
+        vi.spyOn(other.catalog, "getForCheckout").mockResolvedValueOnce(null);
+        const retry = () =>
+            other.app.inject({
+                method: "POST",
+                url: OrdersUrl,
+                headers: bearer(accessToken),
+                payload: body,
+            });
+
+        const original = checkout(accessToken, body).then((response) => response);
+        try {
+            await feedStarted.promise;
+            expectError(await retry(), 503, "CATALOG_UNAVAILABLE");
+            expect(await fixture.database("orders").pluck("id")).toEqual([]);
+            feed.resolve(isSaved ? snapshot : null);
+            const first = await original;
+
+            const result = await retry();
+            expect(first.statusCode).toBe(isSaved ? 201 : 503);
+            expect(result.statusCode).toBe(isSaved ? 200 : 201);
+            if (isSaved) expect(result.body).toBe(first.body);
+            expect(await fixture.database("orders").select("id", "request_id")).toEqual([
+                { id: result.json<IOrder>().id, request_id: body.requestId },
+            ]);
+        } finally {
+            feed.resolve(null);
+            await original;
+            await other.app.close();
+        }
+    });
+
     it("при параллельной отправке возвращает один заказ и отличает смену состава", async () => {
         const { accessToken } = await authenticate("buyer");
         const body = await fromCatalog();

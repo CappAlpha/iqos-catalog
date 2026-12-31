@@ -572,6 +572,75 @@ it("сохраняет попытку до отправки и повторяе�
   expect((await reopened.store.access("owner-a")).cart.items).toEqual([]);
 });
 
+it.each(["CATALOG_UNAVAILABLE", "CHECKOUT_UNAVAILABLE"] as const)(
+  "сохраняет неопределённую попытку после %s на повторе",
+  async (code) => {
+    const first = makeCart();
+    await first.signIn();
+    await first.cart.transferGuestItems();
+    mocks.send
+      .mockRejectedValueOnce(new ApiError("NETWORK_UNCERTAIN"))
+      .mockRejectedValueOnce(new ApiError(code, 503));
+
+    await first.cart.checkout();
+    const request = mocks.send.mock.lastCall?.[1];
+    await first.cart.checkout();
+
+    expect(mocks.send.mock.lastCall?.[1]).toEqual(request);
+    expect(first.cart.canResumeCheckout).toBe(true);
+    expect(first.cart.canCheckout).toBe(false);
+    expect(first.cart.getCartItem(pack.variantId)?.quantity).toBe(2);
+
+    const reopened = makeCart();
+    await reopened.signIn();
+    await reopened.cart.checkout();
+
+    expect(request?.requestId).toBeDefined();
+    expect(mocks.send.mock.lastCall?.[1]).toEqual(request);
+    expect(reopened.cart.recentOrderId).toBe(receipt.id);
+    expect((await reopened.store.access("owner-a")).cart).toEqual({
+      items: [],
+      attempt: null,
+    });
+  },
+);
+
+it.each(["CATALOG_UNAVAILABLE", "CHECKOUT_UNAVAILABLE"] as const)(
+  "после %s на первой отправке оставляет корзину доступной",
+  async (code) => {
+    const { cart, signIn } = makeCart();
+    await signIn();
+    await cart.transferGuestItems();
+    mocks.send.mockRejectedValueOnce(new ApiError(code, 503));
+
+    await cart.checkout();
+
+    expect(mocks.send).toHaveBeenCalledOnce();
+    expect(cart.pendingAttempt).toBeNull();
+    expect(cart.canCheckout).toBe(true);
+    expect(cart.getCartItem(pack.variantId)?.quantity).toBe(2);
+  },
+);
+
+it("отправляет заказ только после подтверждения записи корзины с попыткой", async () => {
+  const { cart, signIn, store } = makeCart();
+  await signIn();
+  await cart.transferGuestItems();
+  const write = holdNextCartWrite();
+  mocks.send.mockRejectedValueOnce(new ApiError("NETWORK_UNCERTAIN"));
+
+  const checkout = cart.checkout();
+  await write.started;
+  expect(mocks.send).not.toHaveBeenCalled();
+  write.release();
+  await checkout;
+
+  const { cart: saved } = await store.access("owner-a");
+  expect(mocks.send).toHaveBeenCalledOnce();
+  expect(saved.attempt?.request).toEqual(mocks.send.mock.lastCall?.[1]);
+  expect(saved.items).toMatchObject([{ quantity: 2 }]);
+});
+
 it("блокирует отправку при ошибке записи попытки и повторяет только запись после успеха сервера", async () => {
   const { cart, signIn, store } = makeCart();
   await signIn();
