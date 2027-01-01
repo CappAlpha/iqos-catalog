@@ -1,0 +1,109 @@
+.root,
+.cardIntro {
+  background: var(--white);
+  border-radius: 10px;
+  padding: 15px 20px;
+  outline: solid 1px var(--gray-border);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+}
+
+.cardIntro {
+  @include focusIn;
+}
+
+.left {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.title {
+  font-size: clamp(14px, 1.5 * var(--vw), 18px);
+  overflow-wrap: anywhere;
+}
+
+.date {
+  color: var(--gray);
+  font-size: clamp(14px, 1.5 * var(--vw), 18px);
+}
+
+.total {
+  text-align: end;
+  text-wrap: balance;
+  font-size: 18px;
+
+  span {
+    text-wrap: nowrap;
+  }
+}
+
+.right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  @include breakpoint(mobile-m) {
+    display: contents;
+  }
+}
+
+.itemsWrapper {
+  width: 100%;
+  display: grid;
+  grid-template-rows: 0fr;
+  overflow: hidden;
+  margin-top: -10px;
+  transition: all 0.4s ease-in-out;
+}
+
+.itemsWrapperOpen {
+  grid-template-rows: 1fr;
+  margin-top: 10px;
+}
+
+.items {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: dashed 1px transparent;
+  padding-top: 10px;
+  opacity: 0;
+  transition: all 0.4s ease-in-out;
+}
+
+.itemsWrapperOpen .items {
+  opacity: 1;
+  border-top: dashed 1px var(--gray-border);
+}
+
+.item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px;
+  font-size: clamp(14px, 1.5 * var(--vw), 18px);
+}
+
+.line {
+  background-color: var(--light-gray-border);
+  height: 1px;
+  width: 100%;
+  min-width: 20px;
+}
+
+.detailsBtn {
+  min-width: 92px;
+  padding: 8px;
+  font-size: 14px;
+
+  @include breakpoint(mobile-m) {
+    width: 100%;
+    margin-top: 10px;
+  }
+}

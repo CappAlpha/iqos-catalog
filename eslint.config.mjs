@@ -10,11 +10,18 @@ import tsEslint from "typescript-eslint";
 export default [
   {
     ignores: [
-      "dist/**",
-      "dist-capacitor/**",
-      "node_modules/**",
-      "android/**",
-      "ios/**",
+      ".iqos-pnpm-bootstrap/",
+      ".iqos-stage2-corepack/",
+      "**/dist/",
+      "**/dist-capacitor/",
+      "**/node_modules/",
+      "**/vendor/",
+      "**/.venv/",
+      "**/__pycache__/",
+      "backend/build/",
+      "backend/data.local/",
+      "frontend/android/",
+      "frontend/ios/",
     ],
   },
 
@@ -36,7 +43,7 @@ export default [
 
   // plugins
   {
-    files: ["**/*.{ts,tsx}"],
+    files: ["frontend/src/**/*.{ts,tsx}"],
     plugins: {
       "@eslint-react": reactPlugin,
       "react-hooks": reactHooksPlugin,
@@ -68,13 +75,13 @@ export default [
 
   // globals
   {
-    files: ["src/**/*.{ts,tsx}"],
+    files: ["frontend/src/**/*.{ts,tsx}"],
     languageOptions: {
       globals: globals.browser,
     },
   },
   {
-    files: ["*.config.{ts,mjs}", "eslint.config.mjs"],
+    files: ["**/*.config.{ts,mjs}", "backend/**/*.ts", "frontend/scripts/**/*.ts"],
     languageOptions: {
       globals: globals.node,
     },

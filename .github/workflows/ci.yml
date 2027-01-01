@@ -2,7 +2,7 @@ name: CI/CD
 
 on:
   push:
-    branches: [main]
+    branches: [main, add-backend]
   pull_request:
     branches: [main]
 
@@ -30,29 +30,39 @@ jobs:
       - run: pnpm run knip
         continue-on-error: true
       - run: pnpm run test
+      - run: pnpm run build:server
+      - name: Check built server and native SQLite and Argon2id
+        run: pnpm --filter iqos-backend run test:delivery
+
       - name: Check Capacitor build
-        if: github.event_name == 'pull_request'
-        run: pnpm run build:capacitor
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        run: |
+          pnpm run build:capacitor
+          pnpm --filter iqos-frontend exec node scripts/verify-build.ts capacitor
         env:
+          VITE_API_BASE_URL: https://catalog-api.invalid
           VITE_IQOS_ORIGIN: ${{ vars.VITE_IQOS_ORIGIN }}
-          VITE_FEED_URL: ${{ vars.VITE_FEED_URL }}
           VITE_GITHUB_REPO: ${{ vars.VITE_GITHUB_REPO }}
 
-      - run: pnpm run build
+      - name: Build and verify web
+        run: |
+          pnpm run build
+          pnpm --filter iqos-frontend exec node scripts/verify-build.ts web
         env:
+          IQOS_RELEASE_BUILD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'true' || 'false' }}
+          VITE_API_BASE_URL: ${{ (github.event_name != 'push' || github.ref != 'refs/heads/main') && 'https://catalog-api.invalid' || vars.VITE_API_BASE_URL }}
           VITE_IQOS_ORIGIN: ${{ vars.VITE_IQOS_ORIGIN }}
-          VITE_FEED_URL: ${{ vars.VITE_FEED_URL }}
           VITE_GITHUB_REPO: ${{ vars.VITE_GITHUB_REPO }}
 
       # Fix 404 error on page update
       - name: Create 404 fallback for SPA routing
-        run: cp dist/index.html dist/404.html
+        run: cp frontend/dist/index.html frontend/dist/404.html
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v7
         with:
           name: dist-files
-          path: ./dist
+          path: ./frontend/dist
 
   deploy:
     runs-on: ubuntu-latest
@@ -75,7 +85,7 @@ jobs:
 
   build-apk:
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.event_name == 'push'
     permissions:
       contents: read
     steps:
@@ -95,10 +105,10 @@ jobs:
           java-version: "21"
           cache: "gradle"
           cache-dependency-path: |
-            android/*.gradle
-            android/app/*.gradle
-            android/gradle.properties
-            android/gradle/wrapper/gradle-wrapper.properties
+            frontend/android/*.gradle
+            frontend/android/app/*.gradle
+            frontend/android/gradle.properties
+            frontend/android/gradle/wrapper/gradle-wrapper.properties
             pnpm-lock.yaml
 
       - name: Set up Android SDK Platform 37
@@ -109,25 +119,29 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm run build:capacitor
+      - name: Build and verify Capacitor assets
+        run: |
+          pnpm run build:capacitor
+          pnpm --filter iqos-frontend exec node scripts/verify-build.ts capacitor
         env:
+          IQOS_RELEASE_BUILD: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
+          VITE_API_BASE_URL: ${{ github.ref != 'refs/heads/main' && 'https://catalog-api.invalid' || vars.VITE_API_BASE_URL }}
           VITE_IQOS_ORIGIN: ${{ vars.VITE_IQOS_ORIGIN }}
-          VITE_FEED_URL: ${{ vars.VITE_FEED_URL }}
           VITE_GITHUB_REPO: ${{ vars.VITE_GITHUB_REPO }}
 
       - name: Make gradlew executable
-        run: chmod +x android/gradlew
+        run: chmod +x frontend/android/gradlew
 
       - name: Build Android APK
-        run: |
-          cd android
-          ./gradlew --init-script ci-maven-mirror.gradle assembleDebug -PVERSION_CODE=${{ github.run_number }} -PVERSION_NAME=1.0.${{ github.run_number }}
+        working-directory: frontend/android
+        run: ./gradlew --init-script ci-maven-mirror.gradle assembleDebug -PVERSION_CODE=${{ github.run_number }} -PVERSION_NAME=1.0.${{ github.run_number }}
 
       - name: Upload APK Artifact
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v7
         with:
           name: app-debug.apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
   publish-apk:

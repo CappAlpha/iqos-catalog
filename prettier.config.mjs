@@ -18,5 +18,12 @@ export default {
         arrowParens: "always",
       },
     },
+    {
+      files: ["backend/**/*.ts"],
+      options: {
+        tabWidth: 4,
+        printWidth: 120,
+      },
+    },
   ],
 };

@@ -1,5 +1,36 @@
 # Приложение для подключения IQOS DUO (web, mobile для Android)
 
+## Первый запуск с нуля
+
+Запускайте команды из корня свежего клона. Нужны Node.js 24.7 или новее в линейке 24.x и версия pnpm из поля `packageManager` в [package.json](package.json).
+
+### Веб с авторизацией на Windows
+
+Выполните в Windows PowerShell 5.1 (`powershell.exe`).
+
+```powershell
+pnpm install --frozen-lockfile
+.\backend\scripts\local-https\start-https.ps1 -SetupCertificate
+$env:SQLITE_PATH = Join-Path (Get-Location).Path 'backend/data.local/iqos.sqlite'
+pnpm db:migrate
+pnpm dev
+```
+
+Откройте [страницу входа](https://localhost:8443/iqos-catalog/login). Состояние API можно проверить по адресу [localhost:8443/api/health](https://localhost:8443/api/health). [Подробности настройки HTTPS](#локальный-https-для-входа-на-windows)
+
+### Только веб-клиент
+
+На свежем клоне эти команды запускают Vite по HTTP. Откройте адрес из вывода Vite.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Для нативного запуска нужны отдельные шаги. [Android](#сборка-debug-apk-для-android) · [iOS](frontend/ios/App/CapApp-SPM/README.md#first-run-from-a-clean-clone)
+
+## О проекте
+
 Приложение реализует взаимодействие с API, подключение к устройству IQOS DUO по Bluetooth и USB с возможностью запуска в браузере (с использованием Web API для Bluetooth и USB) и в мобильном приложении для Android (с использованием нативных функций).
 
 Подключение производилось на устройстве `IQOS 3.1 (DUO) SW Charger v21.2.0` c такими параметрами:
@@ -21,24 +52,63 @@
 
 Необходима установленная версия `node.js 24` и пакетный менеджер `pnpm` (версия закреплена полем `packageManager` в `package.json`).
 
-**1. Запуск веб-версии (локально):**
+Клиентский пакет `iqos-frontend` расположен в `frontend/`. Корневой pnpm workspace использует один lock-файл. Команда `pnpm test` проверяет оба пакета, а `pnpm build:server` собирает бэкенд.
 
-- Установите зависимости: `pnpm install`
-- Для запуска в dev-режиме: `pnpm dev`
-- Для сборки проекта: `pnpm build`
-- **Готовую веб-версию (desktop, mobile) можно посмотреть по ссылке: `https://cappalpha.github.io/iqos-catalog/`**
+### Два состояния проекта
 
-**2. Сборка debug APK для Android**
+| Состояние                                       | Коммит                                     | Как запустить из корня выбранной копии                                                                            |
+| ----------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Клиент с XML-фидом и локальной историей         | `2426ccdcad0fea49fb32aa51abe97135b4c9a5ee` | `pnpm install --frozen-lockfile`, затем `pnpm dev`. Для сборок используйте `pnpm build` и `pnpm build:capacitor`. |
+| Клиент и Fastify с аккаунтами и личной историей | `388201f9abdd9b60559361e341edae1442691f5b` | `pnpm install --frozen-lockfile`, затем примените миграции и запустите обе части по инструкции ниже.              |
 
-Понадобятся JDK 21 и Android SDK Platform 37.0. Используйте готовый Android-проект из каталога `android/`. APK поддерживает Android 8.0 (API 26) и новее.
+Чтобы держать обе версии отдельно, откройте нужный коммит в отдельной рабочей копии Git. Используйте отдельное хранилище браузера для проверки каждой версии.
 
-1. Установите зависимости командой `pnpm install`.
-2. Выполните `pnpm build:capacitor` из корня проекта. Команда соберёт веб-ресурсы и синхронизирует нативный проект.
-3. Перейдите в `android/` и выполните `./gradlew assembleDebug` на Linux или macOS. В PowerShell на Windows используйте `.\gradlew.bat assembleDebug`.
+В коммите `388201f9abdd9b60559361e341edae1442691f5b` Firefox может показывать неподтверждённый выход после успешного ответа сервера. Для проверки исправления используйте актуальную рабочую копию ветки `add-backend`.
 
-Готовый APK находится в `android/app/build/outputs/apk/debug/app-debug.apk`. Для запуска на устройстве или эмуляторе откройте проект из корня командой `pnpm exec cap open android` и запустите приложение в Android Studio.
+### Сборка веб-версии
+
+- Для сборки проекта: `pnpm build`. Результат находится в `frontend/dist/`.
+- Опубликованный сайт доступен на [GitHub Pages](https://cappalpha.github.io/iqos-catalog/). На 26 декабря 2026 года там размещена сборка с XML-фидом и без входа.
+
+### Локальный API и тестовые данные
+
+Чтобы запускать Fastify и веб-клиент одной командой на Windows, используйте [локальный HTTPS](#локальный-https-для-входа-на-windows). Шаги ниже описывают отдельный запуск API.
+
+1. Используйте Node.js 24.7 или новее в линейке 24.x. Задайте `CATALOG_MODE=local` и абсолютный `SQLITE_PATH` к отдельной тестовой БД. В режиме `local` Fastify читает `backend/assets/feed/mindbox_feed.xml`. Для проверки режима `remote` задайте `FEED_URL` контролируемого основного источника. При переходе на резервный XML каталог остаётся доступен, а оформление приостанавливается.
+2. Передайте Fastify в окружении `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_ACTIVE_KID` и `AUTH_SIGNING_KEYS`. Ключи задаются массивом объектов с полями `kid` и `key`. Каждый ключ содержит не менее 32 случайных байт в base64url без завершающего заполнения, а активный `kid` входит в массив. Храните ключи на сервере. Параметры срока действия и смены ключей описаны в [подплане сессий](docs/backend/04-2-sessions.md).
+3. Примените миграции командой `pnpm db:migrate` и запустите API командой `pnpm --filter iqos-backend run dev` с тем же `SQLITE_PATH`. Для входа в браузере настройте HTTPS для сайта и API, затем задайте `AUTH_WEB_ORIGINS` равным HTTPS-origin сайта без пути приложения. При локальном проксировании на loopback используйте `AUTH_TRUST_LOOPBACK_PROXY=true` и настройте замену доверенных заголовков на прокси. Установите `VITE_API_BASE_URL` равным HTTPS-origin API без пути `/api`, затем запустите `pnpm dev`. Подробные параметры описаны в [подплане запуска](docs/backend/07-delivery.md#проверка-локально).
+
+Версию SQLite с миграцией `001` можно обновить на месте, если старые таблицы заказов пусты. Если они содержат данные, остановите запись, сохраните и проверьте резервную копию с учётом WAL, затем укажите новый `SQLITE_PATH`. Старые заказы остаются в старой базе. Выполняйте `pnpm db:rollback` только на пустой одноразовой БД. [Правила перехода на аккаунты](docs/backend/04-1-accounts.md)
+
+Для регистрации нужен псевдоним длиной 3–32 символа из латинских букв, цифр, `_`, `.` и `-`, а также пароль длиной 15–128 символов. Сервер отклоняет распространённые пароли и ограничивает частоту попыток. При `429` подождите указанное в `Retry-After` время. Восстановление пароля пока недоступно.
+
+На сайте восстановление сессии использует `HttpOnly Secure` cookie. Предпочтителен HTTPS-сайт с API на том же сайте. Для межсайтового стенда режим `AUTH_WEB_COOKIE_SAME_SITE=None` требует, чтобы браузер принимал стороннюю cookie. Указывайте точный origin сайта в `AUTH_WEB_ORIGINS`, например `https://cappalpha.github.io` для стандартного адреса Pages. [Настройка Web и Android](docs/backend/04-4-auth-transport.md)
+
+### Локальный HTTPS для входа на Windows
+
+Выполните [команды первого запуска с авторизацией](#веб-с-авторизацией-на-windows). `pnpm db:migrate` подготавливает `backend/data.local/iqos.sqlite`, которую затем использует Fastify. Команда `pnpm dev` запускает Vite и Fastify. Vite принимает HTTPS-запросы и передаёт `/api` локальному Fastify.
+
+При настройке HTTPS Windows добавляет доверие к публичной части сертификата для `localhost` в профиле текущего пользователя и хранит закрытый ключ в этом же профиле. Сертификат действует 30 дней. Для обновления повторите команду настройки из корня проекта.
+
+```powershell
+.\backend\scripts\local-https\start-https.ps1 -SetupCertificate
+```
+
+SQLite, отпечаток сертификата и кеш Vite хранятся в исключённом из Git каталоге `backend/data.local/`. При запуске Vite скрипт удаляет временный зашифрованный PFX после передачи.
+
+### Сборка debug APK для Android
+
+Понадобятся JDK 21 и Android SDK Platform 37.0. Используйте готовый Android-проект из каталога `frontend/android/`. APK поддерживает Android 8.0 (API 26) и новее.
+
+1. Установите зависимости из корня командой `pnpm install --frozen-lockfile`.
+2. Задайте `VITE_API_BASE_URL` равным тому же HTTPS-origin API, что и для сайта. Он должен быть доступен с Android-устройства. Выполните `pnpm build:capacitor` из корня проекта. Команда соберёт веб-ресурсы и синхронизирует нативный проект.
+3. Перейдите в `frontend/android/` и выполните `bash ./gradlew assembleDebug` на Linux или macOS. В PowerShell на Windows используйте `.\gradlew.bat assembleDebug`.
+
+Готовый APK находится в `frontend/android/app/build/outputs/apk/debug/app-debug.apk`. Для запуска на устройстве или эмуляторе откройте проект из корня командой `pnpm --filter iqos-frontend exec cap open android` и запустите приложение в Android Studio.
 
 CI прикладывает `app-debug.apk` к GitHub Release `v1.0.<номер запуска>`.
+
+Для проверки обеих частей запустите `pnpm test` и `pnpm build:server`, затем выполните `pnpm --filter iqos-backend run test:delivery`. Для браузера и устройства используйте отдельную демонстрационную БД и тестовые аккаунты. Полный сценарий приведён в [подплане приёмки](docs/backend/08-acceptance.md).
 
 ## Описание архитектуры
 

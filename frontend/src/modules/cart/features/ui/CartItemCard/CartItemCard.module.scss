@@ -1,0 +1,178 @@
+.root,
+.cardAdding,
+.cardRemoving {
+  position: relative;
+  display: flex;
+  gap: 20px;
+  background: var(--white);
+  border-radius: 15px;
+  padding: 15px;
+  outline: solid 1px var(--gray-border);
+  transition: outline 0.3s ease-in-out;
+
+  @include hoverDevice($cursor: normal) {
+    outline-color: var(--accent-color);
+  }
+
+  @include breakpoint(mobile-s) {
+    flex-direction: column;
+  }
+}
+
+.unavailable {
+  opacity: 0.5;
+}
+
+.root.unavailable {
+  opacity: 1;
+  outline: dashed 1px var(--gray-border-disabled);
+}
+
+.imgWrap {
+  width: 120px;
+  height: 120px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  overflow: hidden;
+
+  @include breakpoint(mobile-s) {
+    width: 100%;
+    height: clamp(140px, calc(42 * var(--vw)), 220px);
+  }
+}
+
+.img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.placeholder {
+  border-radius: inherit;
+}
+
+.info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: space-between;
+  align-items: center;
+
+  @include breakpoint(mobile-m) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 15px;
+  }
+}
+
+.header {
+  flex: 1 1 110px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 300px;
+  overflow-wrap: anywhere;
+
+  @include breakpoint(mobile-m) {
+    flex-basis: auto;
+  }
+}
+
+.title {
+  font-size: 18px;
+  line-height: 1.2;
+
+  @include breakpoint(desktop-s) {
+    font-size: 16px;
+  }
+}
+
+.category {
+  color: var(--gray);
+  font-size: 14px;
+}
+
+.unavailableLabel {
+  flex-basis: 100%;
+  color: var(--gray);
+  font-size: 16px;
+  overflow-wrap: anywhere;
+
+  @include breakpoint(mobile-m) {
+    flex-basis: auto;
+  }
+}
+
+.controlsContainer {
+  display: flex;
+  flex-shrink: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: clamp(10px, 2 * var(--vw), 30px);
+
+  @include breakpoint(mobile-m) {
+    flex-wrap: wrap;
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+.price {
+  font-size: 20px;
+  min-width: 100px;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.deleteBtn {
+  line-height: 1;
+  padding: 4px;
+  user-select: none;
+
+  svg {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+  }
+
+  @include breakpoint(mobile-s) {
+    @include absolute(-12px, -6px);
+    border-radius: 40%;
+    background-color: var(--light-bg-gray);
+    backdrop-filter: blur(10px);
+    outline: 1px solid var(--gray);
+
+    svg {
+      width: 24px;
+      min-width: 24px;
+      height: 24px;
+    }
+  }
+
+  @include hoverDevice {
+    color: var(--additional-red) !important;
+  }
+}
+
+.cardAdding {
+  @include focusIn;
+}
+
+.cardRemoving,
+.updatingText {
+  @include skeleton;
+  outline: none;
+}
+
+.cardRemoving {
+  .controlsContainer {
+    opacity: 0;
+  }
+}
+
+.updatingText {
+  border-radius: 4px;
+}

@@ -1,0 +1,219 @@
+@use "./reset";
+@use "./colors";
+@use "./variables";
+
+$route-fade-out-duration: 140ms;
+$fallback-fonts: -apple-system, system-ui, Arial, sans-serif;
+
+@font-face {
+  font-family: "IQOS";
+  src: url("../../assets/fonts/IQOS-Regular.woff2") format("woff2");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IQOS Bold";
+  src: url("../../assets/fonts/IQOS-Bold.woff2") format("woff2");
+  font-display: swap;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  color: var(--dark-gray);
+  background: var(--white);
+  font-family: IQOS, $fallback-fonts;
+  font-weight: 400;
+  font-size: 14px;
+  user-select: text;
+  min-block-size: calc(100 * var(--vh));
+  scroll-padding-top: 100px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  scrollbar-gutter: stable;
+}
+
+@media screen and (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  color: var(--dark-gray);
+  font-family:
+    IQOS Bold,
+    $fallback-fonts;
+  text-wrap: balance;
+}
+
+h1,
+h2 {
+  @include title;
+}
+
+h3,
+h4,
+h5,
+h6 {
+  @include subtitle;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+b {
+  font-family:
+    IQOS Bold,
+    $fallback-fonts;
+  font-weight: 700;
+}
+
+body {
+  @include scrollbar;
+}
+
+body[data-no-scroll="true"] {
+  overflow: hidden;
+}
+
+html[data-auth-check] .auth-private {
+  display: none;
+}
+
+html[data-auth-check]::view-transition-old(*) {
+  display: none;
+}
+
+::selection {
+  background-color: var(--accent-color);
+  color: var(--dark-gray);
+}
+
+@view-transition {
+  navigation: auto;
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-old(route),
+::view-transition-new(route),
+::view-transition-new(mobile-header) {
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  @include hideOpacity;
+}
+
+::view-transition-new(root) {
+  @include showOpacity;
+}
+
+::view-transition-group(route) {
+  animation-duration: $route-fade-out-duration;
+  animation-timing-function: step-end;
+}
+
+::view-transition-old(route) {
+  @include hideOpacity($route-fade-out-duration, ease-out);
+  animation-fill-mode: forwards;
+}
+
+::view-transition-new(route) {
+  @include showOpacity(160ms, ease-out);
+  animation-fill-mode: both;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation-delay: $route-fade-out-duration;
+  }
+}
+
+.route-transition-active::view-transition-old(root),
+.route-transition-active::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-group(mobile-header),
+::view-transition-new(mobile-header) {
+  animation: none;
+}
+
+::view-transition-old(mobile-header) {
+  display: none;
+}
+
+.toast-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 999999999;
+  pointer-events: none;
+  view-transition-name: toast-layer;
+
+  .toast-root {
+    pointer-events: auto;
+  }
+}
+
+::view-transition-group(toast-layer) {
+  z-index: 1;
+  animation: none;
+}
+
+::view-transition-new(toast-layer) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(toast-layer) {
+  display: none;
+}
+
+[data-rich-colors="true"][data-sonner-toast][data-styled="true"]
+  [data-description] {
+  text-wrap: balance;
+}
+
+.bprogress {
+  .bar {
+    background: var(--accent-color);
+    position: fixed;
+    z-index: 9999;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 3px;
+  }
+
+  .peg {
+    display: block;
+    position: absolute;
+    right: 0;
+    width: 100px;
+    height: 100%;
+    box-shadow:
+      0 0 10px var(--accent-color),
+      0 0 5px var(--accent-color);
+    opacity: 1;
+    transform: rotate(3deg) translate(0px, -4px);
+  }
+}

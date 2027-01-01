@@ -1,0 +1,12 @@
+.root {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  width: 100%;
+
+  @include breakpoint(mobile-s) {
+    gap: 20px;
+  }
+}
