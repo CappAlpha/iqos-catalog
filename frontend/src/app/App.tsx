@@ -16,7 +16,6 @@ import {
 import { API_ORIGIN, IQOS_ORIGIN } from "@/shared/config/env";
 import { IS_ANDROID, IS_CAPACITOR } from "@/shared/config/platform";
 import { useVh } from "@/shared/hooks/useVh";
-import { visibleToastGroup } from "@/shared/lib/showToast";
 import { PageLoader } from "@/shared/ui/PageLoader";
 
 import { AppRoutes } from "./routes/AppRoutes";
@@ -81,10 +80,7 @@ const App = () => {
           </Suspense>
         </OrdersContext>
       </AuthContext>
-      <div
-        className="toast-layer"
-        style={visibleToastGroup(cartM.ownerToastGroup)}
-      >
+      <div className="toast-layer">
         <Toaster position="top-center" richColors className="toast-root" />
       </div>
     </>

@@ -27,3 +27,4 @@
 
 - Reduced-motion behavior is configured globally in `frontend/src/app/styles/global.scss`. Do not add component-level `@media (prefers-reduced-motion: reduce)` rules.
 - Before adding an SCSS mixin, inspect its definition, parameters, and emitted styles, then check existing usages. Reuse an existing mixin when it already fits; do not add a duplicate or use a mixin without understanding its effects.
+- Don`t write explaining comments when it VERY unnecessary.

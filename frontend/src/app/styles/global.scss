@@ -171,10 +171,6 @@ html[data-auth-check]::view-transition-old(*) {
 
   .toast-root {
     pointer-events: auto;
-
-    .auth-private {
-      visibility: var(--toast-visibility, hidden);
-    }
   }
 }
 
