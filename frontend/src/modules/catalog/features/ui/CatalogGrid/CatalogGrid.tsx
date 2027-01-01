@@ -2,6 +2,7 @@ import { observer } from "mobx-react-lite";
 
 import { Button } from "@/shared/ui/Button";
 
+import { useVariantSelections } from "../../hooks/useVariantSelections";
 import { catalogM } from "../../model/catalogM";
 import { ProductCard } from "../ProductCard";
 import { CatalogGridSkeleton } from "./CatalogGridSkeleton";
@@ -9,6 +10,7 @@ import { CatalogGridSkeleton } from "./CatalogGridSkeleton";
 import s from "./CatalogGrid.module.scss";
 
 export const CatalogGrid = observer(() => {
+  const { selectedVariants, selectVariant } = useVariantSelections();
   const {
     error,
     showSkeleton,
@@ -48,6 +50,10 @@ export const CatalogGrid = observer(() => {
         <ProductCard
           key={productGroup.id}
           productGroup={productGroup}
+          selectedVariantId={selectedVariants.get(productGroup.id)}
+          onSelectVariant={(variantId) =>
+            selectVariant(productGroup.id, variantId)
+          }
           loading={i < 4 ? "eager" : "lazy"}
         />
       ))}

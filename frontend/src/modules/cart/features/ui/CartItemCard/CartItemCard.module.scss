@@ -31,6 +31,7 @@
 .imgWrap {
   width: 120px;
   height: 120px;
+  flex-shrink: 0;
   border-radius: 10px;
   overflow: hidden;
 
@@ -52,7 +53,10 @@
 
 .info {
   flex: 1;
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   justify-content: space-between;
   align-items: center;
 
@@ -64,10 +68,17 @@
 }
 
 .header {
+  flex: 1 1 110px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 5px;
   max-width: 300px;
+  overflow-wrap: anywhere;
+
+  @include breakpoint(mobile-m) {
+    flex-basis: auto;
+  }
 }
 
 .title {
@@ -85,27 +96,34 @@
 }
 
 .unavailableLabel {
+  flex-basis: 100%;
   color: var(--gray);
-  font-size: 24px;
-  min-width: 260px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+
+  @include breakpoint(mobile-m) {
+    flex-basis: auto;
+  }
 }
 
 .controlsContainer {
   display: flex;
+  flex-shrink: 0;
+  max-width: 100%;
   align-items: center;
   gap: clamp(10px, 2 * var(--vw), 30px);
 
   @include breakpoint(mobile-m) {
+    flex-wrap: wrap;
     width: 100%;
     justify-content: space-between;
-    flex-wrap: wrap;
   }
 }
 
 .price {
   font-size: 20px;
-  text-wrap: nowrap;
   min-width: 100px;
+  overflow-wrap: anywhere;
   text-align: right;
 }
 

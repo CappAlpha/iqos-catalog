@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn<(key: string) => Promise<{ value: string | null }>>(),
   set: vi.fn<(key: string, value: string) => Promise<void>>(),
   toast: vi.fn<typeof showToast>(),
-  dismissToastGroup: vi.fn<(group: string) => void>(),
   send: vi.fn<TCreateOrder>(),
 }));
 
@@ -30,7 +29,6 @@ vi.mock("../../features/lib/getStorage", async (importOriginal) => ({
 }));
 vi.mock("@/shared/lib/showToast", () => ({
   showToast: mocks.toast,
-  dismissToastGroup: mocks.dismissToastGroup,
 }));
 
 const pack: TProduct = {
@@ -147,6 +145,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -424,41 +423,32 @@ it("исключает удаляемый вариант из оформлени
   expect(cart.items).toHaveLength(0);
 });
 
-it("закрывает уведомления заказа и корзины после смены владельца", async () => {
+it("действие «Вернуть» из старого тоста не меняет корзину другого аккаунта", async () => {
   const { cart, signIn, store } = makeCart();
   await store.access("owner-a", () => ({
     cart: { items: [{ product: pack, quantity: 2 }], attempt: null },
     guest: [],
   }));
+  await store.access("owner-b", () => ({
+    cart: { items: [{ product: block, quantity: 1 }], attempt: null },
+    guest: [],
+  }));
   await signIn();
-  cart.addToCart(block, { isFromCheckoutCatalog: true });
-  await vi.runAllTimersAsync();
-  const added = mocks.toast.mock.lastCall?.[0];
-  await cart.checkout();
-  const ordered = mocks.toast.mock.lastCall?.[0];
+
+  cart.removeFromCart(pack.variantId);
+  await vi.advanceTimersByTimeAsync(400);
+  const notification = mocks.toast.mock.lastCall?.[0];
+  expect(notification).toMatchObject({
+    title: "Товар убран",
+    buttonLabel: "Вернуть",
+  });
+  expect(notification?.action).toBeTypeOf("function");
 
   await signIn("owner-b");
-  cart.addToCart(pack, { isFromCheckoutCatalog: true });
-  const nextOwner = mocks.toast.mock.lastCall?.[0];
-  cart.setOwner(null, null);
-  await vi.waitFor(() => expect(cart.isInitialized).toBe(true));
-  cart.addToCart(pack, { isFromCheckoutCatalog: true });
-  const guest = mocks.toast.mock.lastCall?.[0];
+  notification?.action?.();
 
-  const oldGroup = mocks.dismissToastGroup.mock.calls[0]?.[0];
-  const nextGroup = mocks.dismissToastGroup.mock.calls[1]?.[0];
-  expect(oldGroup).toEqual(expect.any(String));
-  expect(nextGroup).toEqual(expect.any(String));
-  expect(nextGroup).not.toBe(oldGroup);
-  expect(added).toMatchObject({ description: block.name, group: oldGroup });
-  expect(ordered).toMatchObject({ group: oldGroup });
-  expect(ordered?.description).toContain(receipt.id);
-  expect(nextOwner).toMatchObject({
-    description: pack.name,
-    group: nextGroup,
-  });
-  expect(guest).toMatchObject({ description: pack.name });
-  expect(guest).not.toHaveProperty("group");
+  expect(cart.items.map(cartItemKey)).toEqual([block.variantId]);
+  expect(cart.getCartItem(block.variantId)?.quantity).toBe(1);
 });
 
 it("ждёт нового подтверждения количества, сохранённого в другой вкладке", async () => {
@@ -513,6 +503,190 @@ it("ждёт нового подтверждения после удаления
   expect(mocks.send.mock.lastCall?.[1].items).toEqual([
     { variantId: pack.variantId, quantity: 1 },
   ]);
+});
+
+it.each(["до", "во время", "после"])(
+  "сверяет новую позицию при событии хранилища %s сверки состава",
+  async (timing) => {
+    const { first, second } = await makeCartPair([
+      { product: pack, quantity: 2 },
+    ]);
+    second.cart.addToCart(block, { isFromCheckoutCatalog: true });
+    await vi.waitFor(async () => {
+      expect((await second.store.access("owner-a")).cart.items).toHaveLength(2);
+    });
+
+    const response = Promise.withResolvers<TCatalogAvailability>();
+    first.refresh.mockReturnValueOnce(response.promise);
+    const storageEvent = () =>
+      first.cart.onStorageChange({ key: CART_STORAGE_KEY });
+    const reconciliation =
+      timing === "до" ? storageEvent() : first.cart.checkout();
+    await vi.waitFor(() => {
+      expect(first.cart.getCartItem(block.variantId)).toBeDefined();
+      expect(first.cart.isCheckingAvailability).toBe(true);
+    });
+    expect(first.cart.canCheckout).toBe(false);
+    if (timing === "во время") await storageEvent();
+    response.resolve(local);
+    await reconciliation;
+    await vi.waitFor(() => expect(first.cart.canCheckout).toBe(true));
+    if (timing === "после") await storageEvent();
+
+    expect(first.cart.totalPriceMinor).toBe(242030);
+    expect(first.refresh).toHaveBeenCalledTimes(2);
+    expect(mocks.send).not.toHaveBeenCalled();
+  },
+);
+
+it("после отказа автоматической сверки оставляет явный повтор для нового варианта", async () => {
+  const { first } = await makeCartPair([{ product: pack, quantity: 2 }]);
+  await first.store.access("owner-a", ({ cart, guest }) => ({
+    cart: { ...cart, items: [...cart.items, { product: block, quantity: 1 }] },
+    guest,
+  }));
+  first.refresh.mockRejectedValueOnce(new Error("Catalog is offline"));
+
+  await first.cart.checkout();
+  await vi.waitFor(() => expect(first.cart.hasCatalogError).toBe(true));
+
+  expect(first.cart.hasUnconfirmedItems).toBe(true);
+  expect(first.cart.canCheckout).toBe(false);
+  expect(first.refresh).toHaveBeenCalledTimes(2);
+  expect(mocks.send).not.toHaveBeenCalled();
+
+  await first.cart.refreshAvailability();
+
+  expect(first.cart.hasCatalogError).toBe(false);
+  expect(first.cart.totalPriceMinor).toBe(242030);
+  expect(first.cart.canCheckout).toBe(true);
+});
+
+it("после запоздавшей сверки принимает и проверяет более свежий состав корзины", async () => {
+  const { first } = await makeCartPair([{ product: pack, quantity: 2 }]);
+  const latestProduct = { ...block, variantId: `v1_${"3".repeat(64)}` };
+  const oldResponse = Promise.withResolvers<TCatalogAvailability>();
+  first.refresh.mockReturnValueOnce(oldResponse.promise).mockResolvedValueOnce({
+    ...local,
+    products: [latestProduct],
+  });
+  const writeItems = (items: TCartItem[]) =>
+    first.store.access("owner-a", ({ guest }) => ({
+      cart: { items, attempt: null },
+      guest,
+    }));
+  const storageEvent = () =>
+    first.cart.onStorageChange({ key: CART_STORAGE_KEY });
+  await writeItems([{ product: block, quantity: 1 }]);
+  await storageEvent();
+  await vi.waitFor(() => expect(first.cart.isCheckingAvailability).toBe(true));
+
+  await writeItems([{ product: latestProduct, quantity: 3 }]);
+  await storageEvent();
+  oldResponse.resolve({ ...local, products: [block] });
+
+  await vi.waitFor(() => expect(first.cart.totalPriceMinor).toBe(600000));
+  expect(first.cart.items.map(cartItemKey)).toEqual([latestProduct.variantId]);
+  expect(first.refresh).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+  {
+    packPrice: Number.MAX_SAFE_INTEGER,
+    quantity: 1,
+    blockPrice: 0,
+    total: Number.MAX_SAFE_INTEGER,
+  },
+  { packPrice: 2 ** 52, quantity: 2, blockPrice: 0, total: null },
+  {
+    packPrice: Number.MAX_SAFE_INTEGER,
+    quantity: 1,
+    blockPrice: 1,
+    total: null,
+  },
+  { packPrice: 2009, quantity: 3, blockPrice: 0, total: 6027 },
+])(
+  "проверяет суммы $packPrice × $quantity + $blockPrice без потери копеек",
+  async ({ packPrice, quantity, blockPrice, total }) => {
+    const { cart, signIn, store, refresh } = makeCart();
+    const items = [
+      { product: pack, quantity },
+      { product: block, quantity: 1 },
+    ];
+    refresh.mockResolvedValue({
+      ...local,
+      products: [
+        { ...pack, unitPriceMinor: packPrice },
+        { ...block, unitPriceMinor: blockPrice },
+      ],
+    });
+    await store.access("owner-a", () => ({
+      cart: { items, attempt: null },
+      guest: [],
+    }));
+    await signIn();
+
+    expect(cart.totalPriceMinor).toBe(total);
+    expect(cart.canCheckout).toBe(total !== null);
+    expect(cart.canModify).toBe(true);
+    if (total === null) expect(cart.checkoutLimitMessage).toContain("сумма");
+
+    await cart.checkout();
+
+    expect(mocks.send).toHaveBeenCalledTimes(total === null ? 0 : 1);
+    if (total === null) {
+      if (quantity > 1) cart.setQuantity(pack.variantId, 1);
+      else cart.removeFromCart(block.variantId);
+
+      expect(cart.totalPriceMinor).toBe(packPrice);
+      expect(cart.canCheckout).toBe(true);
+    }
+  },
+);
+
+it.each([
+  { navigator: {}, capability: "без Web Locks" },
+  { navigator: { locks: {} }, capability: "без метода Web Locks request" },
+])(
+  "$capability не отправляет заказ из двух вкладок и сохраняет гостевую корзину",
+  async ({ navigator }) => {
+    vi.stubGlobal("navigator", navigator);
+    const { first, second } = await makeCartPair([
+      { product: pack, quantity: 1 },
+    ]);
+    const guest = makeCart().cart;
+    await guest.loadStore();
+
+    await Promise.all([first.cart.checkout(), second.cart.checkout()]);
+    guest.addToCart(block, { isFromCheckoutCatalog: true });
+
+    expect(first.cart.canCheckout).toBe(false);
+    expect(second.cart.canCheckout).toBe(false);
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect((await first.store.access("owner-a")).cart.attempt).toBeNull();
+    await vi.waitFor(async () => {
+      expect((await first.store.access(null)).cart.items).toHaveLength(1);
+    });
+  },
+);
+
+it("сохраняет прежнюю попытку, если в браузере больше нет Web Locks", async () => {
+  const { first, second } = await makeCartPair([
+    { product: pack, quantity: 1 },
+  ]);
+  mocks.send.mockRejectedValueOnce(new ApiError("NETWORK_UNCERTAIN"));
+  await first.cart.checkout();
+  const sent = mocks.send.mock.lastCall?.[1];
+
+  vi.stubGlobal("navigator", {});
+  await second.cart.onStorageChange({ key: CART_STORAGE_KEY });
+  await second.cart.checkout();
+
+  expect(second.cart.canResumeCheckout).toBe(false);
+  expect(mocks.send).toHaveBeenCalledOnce();
+  expect((await second.store.access("owner-a")).cart.attempt?.request).toEqual(
+    sent,
+  );
 });
 
 it("оформляет своё изменение количества с первого клика после записи", async () => {
@@ -584,6 +758,7 @@ it("сохраняет попытку до отправки и повторяе�
   const first = makeCart();
   await first.signIn();
   await first.cart.transferGuestItems();
+  first.cart.addToCart(block, { isFromCheckoutCatalog: true });
   mocks.send.mockImplementationOnce(async (ownerId, request) => {
     expect((await first.store.access(ownerId)).cart.attempt?.request).toEqual(
       request,
@@ -607,9 +782,14 @@ it("сохраняет попытку до отправки и повторяе�
   reopened.refresh.mockResolvedValue(reserve);
   await reopened.signIn();
   expect(reopened.cart.pendingAttempt?.request).toEqual(sent);
+  expect(reopened.cart.uniqueItemsCount).toBe(2);
+  expect(reopened.cart.totalItems).toBe(3);
+  expect(reopened.cart.totalPriceMinor).toBeNull();
+  expect(reopened.cart.canResumeCheckout).toBe(true);
   expect(mocks.send).toHaveBeenCalledOnce();
   await reopened.cart.checkout();
   expect(mocks.send.mock.lastCall?.[1]).toEqual(sent);
+  expect(reopened.cart.recentOrderId).toBe(receipt.id);
   expect((await reopened.store.access("owner-a")).cart.items).toEqual([]);
 });
 

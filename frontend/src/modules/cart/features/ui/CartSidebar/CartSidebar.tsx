@@ -11,6 +11,8 @@ import { cartM } from "../../model/cartM";
 
 import s from "./CartSidebar.module.scss";
 
+const pluralizeItems = pluralize("товар", "товара", "товаров");
+
 export const CartSidebar = observer(() => {
   const auth = useAuth();
   const {
@@ -23,20 +25,21 @@ export const CartSidebar = observer(() => {
     isReserveCatalog,
     catalogSource,
     refreshAvailability,
-    needsCatalogCheck,
+    needsCatalogRefreshForCheckout,
+    checkoutAction,
     checkoutLimitMessage,
     hasCatalogError,
   } = cartM;
 
-  const priceText = formatPriceMinor(totalPriceMinor);
-  const pluralizeItems = pluralize("товар", "товара", "товаров");
   const isPending = cartM.pendingAttempt !== null;
+  const isSavingCart = checkoutAction === "save-cart";
+  const priceText =
+    totalPriceMinor === null ? null : formatPriceMinor(totalPriceMinor);
+  const totalText = priceText ?? (isPending ? "Сумма уточняется" : "—");
   const canSignIn =
     auth.view.status === "guest" ||
     auth.view.status === "expired" ||
     auth.view.status === "blocked";
-  const showRetry =
-    !isPending && (isReserveCatalog || hasCatalogError || needsCatalogCheck);
 
   return (
     <aside className={s.sidebar}>
@@ -55,11 +58,13 @@ export const CartSidebar = observer(() => {
             </span>{" "}
             шт.
           </p>
-          <p>
-            <span className={clsx(isCartUpdating && s.updatingText)}>
-              {priceText}
-            </span>{" "}
-          </p>
+          {priceText !== null && (
+            <p>
+              <span className={clsx(isCartUpdating && s.updatingText)}>
+                {priceText}
+              </span>
+            </p>
+          )}
         </div>
         <div className={s.summaryTotal}>
           <p>
@@ -67,26 +72,33 @@ export const CartSidebar = observer(() => {
           </p>
           <p>
             <span className={clsx(isCartUpdating && s.updatingText)}>
-              <b>{priceText}</b>
+              <b>{totalText}</b>
             </span>{" "}
           </p>
         </div>
         {catalogSource === "local" && !hasCatalogError && (
           <p>Тестовый каталог.</p>
         )}
-        {hasCatalogError && <p>Не удалось проверить цены и наличие.</p>}
-        {isReserveCatalog && (
+        {!isPending && hasCatalogError && (
+          <p>Не удалось проверить цены и наличие.</p>
+        )}
+        {!isPending && isReserveCatalog && (
           <p>Оформление недоступно при резервном каталоге.</p>
         )}
         {checkoutLimitMessage && <p>{checkoutLimitMessage}</p>}
-        {isPending ? (
+        {checkoutAction === "unsupported" ? (
+          <p role="status">
+            Для оформления и повтора покупки нужен браузер с поддержкой Web
+            Locks.
+          </p>
+        ) : isPending ? (
           <div role="status">
-            {cartM.isCheckoutDenied ? (
+            {checkoutAction === "denied" ? (
               <p>У аккаунта нет права на оформление заказов.</p>
             ) : (
               <>
                 <p>
-                  {cartM.needsCheckoutSync
+                  {isSavingCart
                     ? "Повторите сохранение корзины."
                     : "Результат сохранённой покупки можно уточнить повторным запросом."}
                 </p>
@@ -96,14 +108,14 @@ export const CartSidebar = observer(() => {
                   disabled={!cartM.canResumeCheckout}
                   loading={cartM.isWorking}
                 >
-                  {cartM.needsCheckoutSync
+                  {isSavingCart
                     ? "Сохранить корзину"
                     : "Повторить попытку покупки"}
                 </Button>
               </>
             )}
           </div>
-        ) : cartM.isCheckoutDenied ? (
+        ) : checkoutAction === "denied" ? (
           <p role="status">У аккаунта нет права на оформление заказов.</p>
         ) : canSignIn ? (
           <Button
@@ -112,7 +124,7 @@ export const CartSidebar = observer(() => {
           >
             Войти для оформления
           </Button>
-        ) : showRetry ? (
+        ) : needsCatalogRefreshForCheckout ? (
           <Button
             className={s.checkoutBtn}
             onClick={refreshAvailability}

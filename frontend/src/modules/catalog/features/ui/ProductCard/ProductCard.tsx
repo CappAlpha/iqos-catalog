@@ -16,15 +16,22 @@ import s from "./ProductCard.module.scss";
 
 interface IProps {
   productGroup: IProductGroup;
+  selectedVariantId: string | undefined;
+  onSelectVariant: (variantId: string) => void;
   loading: "eager" | "lazy";
 }
 
 export const ProductCard = observer(
-  ({ productGroup, loading }: Readonly<IProps>) => {
+  ({
+    productGroup,
+    selectedVariantId,
+    onSelectVariant,
+    loading,
+  }: Readonly<IProps>) => {
     const { baseName, type, variants } = productGroup;
 
     const { selectedProduct, selectedId, isPending, handleSelect } =
-      useVariantTransition(variants);
+      useVariantTransition(variants, selectedVariantId, onSelectVariant);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const previewProduct = selectedProduct ?? variants[0];
     if (!previewProduct) return null;

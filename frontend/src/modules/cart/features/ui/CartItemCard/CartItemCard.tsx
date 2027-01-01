@@ -30,7 +30,7 @@ export const CartItemCard = observer(({ item }: IProps) => {
     setQuantity,
     getItemState,
     getItemAvailability,
-    getItemPriceMinor,
+    getItemSubtotalMinor,
     changedVariantIds,
   } = cartM;
   const id = cartItemKey(item);
@@ -38,13 +38,15 @@ export const CartItemCard = observer(({ item }: IProps) => {
   const isAvailable = availability === "available";
   const canAdjustQuantity =
     isAvailable || (availability === "unconfirmed" && variantId !== null);
-  const priceMinor = isAvailable ? getItemPriceMinor(item) : undefined;
-  const statusText = {
-    available: null,
-    unavailable: "Нет в наличии",
-    unconfirmed: "Цена и наличие не подтверждены",
-    "needs-selection": "Выберите товар заново в каталоге",
-  }[availability];
+  const subtotal = isAvailable ? getItemSubtotalMinor(item) : undefined;
+  const statusText =
+    {
+      available: null,
+      unavailable: "Нет в наличии",
+      unconfirmed: "Цена и наличие не подтверждены",
+      "needs-selection": "Выберите товар заново в каталоге",
+    }[availability] ??
+    (changedVariantIds.has(id) ? "Цена или наличие обновились" : null);
 
   const hasImageError = pictureUrl !== null && failedImageUrl === pictureUrl;
 
@@ -90,16 +92,6 @@ export const CartItemCard = observer(({ item }: IProps) => {
         </div>
 
         <div className={s.controlsContainer}>
-          {statusText && (
-            <p className={s.unavailableLabel}>
-              <b>{statusText}</b>
-            </p>
-          )}
-          {isAvailable && changedVariantIds.has(id) && (
-            <span className={s.unavailableLabel}>
-              Цена или наличие обновились
-            </span>
-          )}
           {canAdjustQuantity ? (
             <>
               <CounterBtns
@@ -114,9 +106,11 @@ export const CartItemCard = observer(({ item }: IProps) => {
                 className={s.counter}
               />
 
-              {priceMinor !== undefined && (
+              {subtotal !== undefined && (
                 <b className={clsx(s.price, isCountChanged && s.updatingText)}>
-                  {formatPriceMinor(priceMinor * quantity)}
+                  {subtotal === null
+                    ? "Выше лимита"
+                    : formatPriceMinor(subtotal)}
                 </b>
               )}
             </>
@@ -135,6 +129,7 @@ export const CartItemCard = observer(({ item }: IProps) => {
             <TrashIcon />
           </Button>
         </div>
+        {statusText && <p className={s.unavailableLabel}>{statusText}</p>}
       </div>
     </div>
   );

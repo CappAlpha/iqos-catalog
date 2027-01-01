@@ -2,7 +2,7 @@ import { reaction } from "mobx";
 import { queryClient } from "mobx-tanstack-query/preset";
 import { Suspense, useEffect } from "react";
 import { preconnect, prefetchDNS } from "react-dom";
-import { Toaster } from "sonner";
+import { toast, Toaster } from "sonner";
 
 import "@/app/styles/global.scss";
 import { AuthContext, createAuthModel, watchAuth } from "@/modules/auth";
@@ -49,7 +49,8 @@ const App = () => {
   useEffect(() => {
     const stopWatchingOwner = reaction(
       () => authM.user?.id ?? null,
-      (ownerId) => {
+      (ownerId, previousOwnerId) => {
+        if (previousOwnerId !== undefined) toast.dismiss();
         cartM.setOwner(ownerId, sendOrder);
         ordersM.setOwner(ownerId);
       },

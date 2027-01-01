@@ -60,13 +60,20 @@ export const storage = {
   },
 };
 
+const getWebLocks = () => {
+  const locks = globalThis.navigator?.locks;
+  return typeof locks?.request === "function" ? locks : undefined;
+};
+
+export const supportsCheckoutLock = () =>
+  IS_CAPACITOR || getWebLocks() !== undefined;
+
 export async function withCartLock<T>(
   key: string,
   operation: () => T | Promise<T>,
 ): Promise<T> {
-  if (!IS_CAPACITOR && globalThis.navigator?.locks) {
-    return navigator.locks.request(key, operation);
-  }
+  const locks = IS_CAPACITOR ? undefined : getWebLocks();
+  if (locks) return locks.request(key, operation);
 
   const pending = (queues.get(key) ?? Promise.resolve()).then(operation);
   const settled = pending.then(

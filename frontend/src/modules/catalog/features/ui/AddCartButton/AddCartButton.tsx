@@ -3,6 +3,7 @@ import { observer } from "mobx-react-lite";
 import type { ReactNode } from "react";
 
 import { cartM } from "@/modules/cart";
+import { ROUTES } from "@/shared/config/routes";
 import { Button } from "@/shared/ui/Button";
 import { CounterBtns } from "@/shared/ui/CounterBtns";
 
@@ -27,14 +28,20 @@ export const AddCartButton = observer(
     addLabel = "Добавить",
     onConfirmVariant,
   }: IProps) => {
-    const { setQuantity, addToCart, getCartItem, getItemState, canModify } =
-      cartM;
+    const {
+      setQuantity,
+      addToCart,
+      getCartItem,
+      getItemState,
+      canModify,
+      cartRecovery,
+    } = cartM;
 
     const { variantId, available: isAvailable } = selectedProduct;
     const itemInCart = getCartItem(variantId);
     const buttonClassName = className ?? "";
     const {
-      isAddLoading,
+      isAddPending,
       isIncLoading,
       isDecLoading,
       isRemoveLoading,
@@ -60,6 +67,14 @@ export const AddCartButton = observer(
           Нет в наличии
         </Button>
       );
+    } else if (cartRecovery !== null) {
+      control = (
+        <Button className={buttonClassName} to={ROUTES.CART}>
+          {cartRecovery === "restore"
+            ? "Восстановить корзину"
+            : "Продолжить покупку"}
+        </Button>
+      );
     } else if (itemInCart) {
       control = (
         <CounterBtns
@@ -78,7 +93,7 @@ export const AddCartButton = observer(
       control = (
         <Button
           className={buttonClassName}
-          loading={!canModify || isAddLoading}
+          loading={isAddPending}
           onClick={() =>
             addToCart(selectedProduct, {
               isFromCheckoutCatalog:

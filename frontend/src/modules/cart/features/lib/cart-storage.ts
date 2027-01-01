@@ -8,7 +8,7 @@ import {
   readLegacyCart,
   readOrderAttempt,
 } from "./cartValidation";
-import { storage, withCartLock } from "./getStorage";
+import { storage, supportsCheckoutLock, withCartLock } from "./getStorage";
 
 type TStoredSnapshot = {
   cart: TCartState;
@@ -63,6 +63,10 @@ export class CartStorage {
     this.origin = origin;
   }
 
+  get canCheckout() {
+    return supportsCheckoutLock();
+  }
+
   access(
     ownerId: string | null,
     update?: (latest: TStoredSnapshot) => TStoredSnapshot | null,
@@ -103,7 +107,9 @@ export class CartStorage {
     });
   }
 
-  checkout<T>(ownerId: string, operation: () => Promise<T>): Promise<T> {
+  async checkout<T>(ownerId: string, operation: () => Promise<T>): Promise<T> {
+    if (!this.canCheckout) throw new Error("Web Locks недоступны");
+
     return withCartLock(
       `${CART_STORAGE_KEY}:checkout:${this.origin}:${ownerId}`,
       operation,
