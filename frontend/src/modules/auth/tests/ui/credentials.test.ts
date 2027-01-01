@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api";
 import { ROUTES } from "@/shared/config/routes";
 
-import { validateCredentials } from "../../features/model/credentials.util";
+import { credentialsSchema } from "../../features/model/credentials.util";
 import { credentialError } from "../../features/ui/auth-message.util";
 import { resetCredentialsOnPageHide } from "../../features/ui/credentials-page-hide.util";
 import {
@@ -11,29 +11,71 @@ import {
   authReturnRoute,
 } from "../../features/ui/return-route.util";
 
-it("считает символы Unicode и сохраняет пробелы в пароле", () => {
+const login = credentialsSchema("login");
+const registration = credentialsSchema("register");
+
+it("обрезает только логин и не отправляет подтверждение пароля", () => {
   const username = " Sample.Name ";
   const password = ` ${"😀".repeat(13)} `;
 
-  expect(
-    validateCredentials("register", { username, password }, password),
-  ).toBeNull();
-  expect(
-    validateCredentials("register", { username, password }, password.trim()),
-  ).toBe("Пароли не совпадают.");
-  expect(
-    validateCredentials("login", { username, password: "😀".repeat(129) }, ""),
-  ).not.toBeNull();
-  expect(
-    validateCredentials("login", { username: "Имя", password }, ""),
-  ).not.toBeNull();
-  expect(
-    validateCredentials(
-      "login",
-      { username, password: "x".repeat(15) + "\ud800" },
-      "",
-    ),
-  ).not.toBeNull();
+  const result = registration.parse({
+    username,
+    password,
+    confirmation: password,
+  });
+
+  expect(result).toEqual({ username: "Sample.Name", password });
+});
+
+it("привязывает каждую ошибку регистрации к своему полю", () => {
+  const result = registration.safeParse({
+    username: "Имя",
+    password: "short",
+    confirmation: "other",
+  });
+
+  expect(result.error?.issues.map((issue) => issue.path)).toEqual([
+    ["username"],
+    ["password"],
+    ["confirmation"],
+  ]);
+});
+
+it("при входе не требует повторять пароль, при регистрации сравнивает его с учётом пробелов", () => {
+  const credentials = { username: "abc", password: ` ${"x".repeat(14)}` };
+
+  expect(login.parse(credentials)).toEqual(credentials);
+  for (const confirmation of [undefined, "", credentials.password.trim()]) {
+    const result = registration.safeParse({ ...credentials, confirmation });
+    expect(result.error?.issues).toMatchObject([{ path: ["confirmation"] }]);
+  }
+});
+
+it.each(["ab", "a".repeat(33), "Имя", "a b"])(
+  "отклоняет недопустимый логин %s",
+  (username) => {
+    const result = login.safeParse({ username, password: "x".repeat(15) });
+
+    expect(result.error?.issues[0]?.path).toEqual(["username"]);
+  },
+);
+
+it.each(["😀".repeat(14), "😀".repeat(129), "x".repeat(15) + "\ud800"])(
+  "отклоняет пароль с неверной длиной или некорректным Unicode",
+  (password) => {
+    const result = login.safeParse({ username: "abc", password });
+
+    expect(result.error?.issues).toMatchObject([{ path: ["password"] }]);
+  },
+);
+
+it("принимает логин и пароль максимальной длины", () => {
+  const credentials = {
+    username: "A_0-".repeat(8),
+    password: "😀".repeat(128),
+  };
+
+  expect(login.parse(credentials)).toEqual(credentials);
 });
 
 it.each([

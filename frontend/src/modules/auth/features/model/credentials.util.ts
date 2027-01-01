@@ -1,19 +1,48 @@
+import { z } from "zod";
+
 import type { ICredentials, TCredentialAction } from "./types";
 
-export function validateCredentials(
-  action: TCredentialAction,
-  credentials: ICredentials,
-  confirmation: string,
-): string | null {
-  if (!/^[a-zA-Z0-9_.-]{3,32}$/u.test(credentials.username.trim())) {
-    return "Введите логин из 3–32 латинских букв, цифр или знаков _, . и -.";
-  }
-  const { password } = credentials;
-  const length = Array.from(password).length;
-  if (length < 15 || length > 128 || /[\uD800-\uDFFF]/u.test(password)) {
-    return "Введите пароль из 15–128 символов.";
-  }
-  if (action === "register" && password !== confirmation)
-    return "Пароли не совпадают.";
-  return null;
-}
+const username = z
+  .string()
+  .trim()
+  .min(1, "Введите логин.")
+  .min(3, "Минимум 3 символа.")
+  .max(32, "Максимум 32 символа.")
+  .regex(
+    /^[a-zA-Z0-9_.-]+$/u,
+    "Допустимы латинские буквы, цифры и знаки _ . -",
+  );
+
+const password = z
+  .string()
+  .min(1, "Введите пароль.")
+  .refine((value) => {
+    const length = Array.from(value).length;
+    return length >= 15 && length <= 128;
+  }, "Введите от 15 до 128 символов.")
+  .refine(
+    (value) => !/[\uD800-\uDFFF]/u.test(value),
+    "Проверьте символы в пароле.",
+  );
+
+export const credentialsSchema = (action: TCredentialAction) =>
+  z
+    .object({
+      username,
+      password,
+      confirmation: z.string().optional(),
+    })
+    .superRefine(({ password, confirmation }, context) => {
+      if (action !== "register" || (confirmation && confirmation === password))
+        return;
+
+      context.addIssue({
+        code: "custom",
+        path: ["confirmation"],
+        message: confirmation ? "Пароли не совпадают." : "Повторите пароль.",
+      });
+    })
+    .transform(({ username, password }): ICredentials => ({
+      username,
+      password,
+    }));

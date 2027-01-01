@@ -20,6 +20,8 @@ export interface IAuthCoordination {
   read(): ISessionMarker;
   write(marker: ISessionMarker): void;
   lock<T>(operation: () => T | Promise<T>): Promise<T>;
+  saveLogoutIntent?(generation: string, allUnconfirmed: boolean): boolean;
+  clearLogoutIntent?(generation: string): void;
   notifyLogout?(generation: string): void;
   watchLogout?(onLogout: (generation: string) => void): () => void;
 }
@@ -29,8 +31,19 @@ export function createAuthCoordination(
   isNative: boolean,
 ): IAuthCoordination {
   const key = `iqos:auth:${origin}`;
+  const logoutCookie = `__Host-iqos-logout-${encodeURIComponent(origin)}=`;
+  const cookieAttributes = "Path=/; Secure; SameSite=Strict";
   let nativeQueue = Promise.resolve();
   let logoutChannel: BroadcastChannel | null = null;
+
+  const readLogoutIntent = (generation: string): string | undefined => {
+    const prefix = `${logoutCookie}${encodeURIComponent(generation)}:`;
+    return document.cookie
+      .split(";")
+      .map((entry) => entry.trim())
+      .find((entry) => entry.startsWith(prefix))
+      ?.slice(prefix.length);
+  };
 
   return {
     read() {
@@ -52,6 +65,17 @@ export function createAuthCoordination(
           (candidate) => candidate === marker.phase,
         );
         if (!phase) throw new ApiError("STORAGE_ERROR");
+        const logoutIntent =
+          !isNative && phase === "ready"
+            ? readLogoutIntent(marker.generation)
+            : undefined;
+        if (logoutIntent === "0" || logoutIntent === "1") {
+          return {
+            generation: marker.generation,
+            phase: "logout-pending",
+            allUnconfirmed: logoutIntent === "1",
+          };
+        }
         return {
           generation: marker.generation,
           phase,
@@ -81,6 +105,26 @@ export function createAuthCoordination(
 
       if (!globalThis.navigator?.locks) throw new ApiError("UNAVAILABLE");
       return navigator.locks.request(key, operation);
+    },
+    saveLogoutIntent(generation, allUnconfirmed) {
+      if (isNative) return false;
+      try {
+        const value = allUnconfirmed ? "1" : "0";
+        const intent = `${encodeURIComponent(generation)}:${value}`;
+        document.cookie = `${logoutCookie}${intent}; Max-Age=31536000; ${cookieAttributes}`;
+        return readLogoutIntent(generation) === value;
+      } catch {
+        return false;
+      }
+    },
+    clearLogoutIntent(generation) {
+      if (isNative) return;
+      try {
+        if (readLogoutIntent(generation) !== undefined)
+          document.cookie = `${logoutCookie}; Max-Age=0; ${cookieAttributes}`;
+      } catch {
+        // A confirmed server revocation still prevents the session from refreshing.
+      }
     },
     notifyLogout(generation) {
       try {

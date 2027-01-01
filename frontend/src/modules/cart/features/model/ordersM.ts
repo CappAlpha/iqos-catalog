@@ -62,6 +62,10 @@ export class OrdersModel {
 
     return () => {
       this.#views -= 1;
+      if (this.#views === 0)
+        runInAction(() => {
+          this.recentOrderId = null;
+        });
     };
   }
 
@@ -71,8 +75,10 @@ export class OrdersModel {
       page >= 1 &&
       page <= this.totalPages &&
       page !== this.page
-    )
+    ) {
+      this.recentOrderId = null;
       void this.loadPage(page);
+    }
   };
 
   retry = () => {
@@ -87,7 +93,7 @@ export class OrdersModel {
       queryKey: this.#queryKey,
       refetchType: "none",
     });
-    this.recentOrderId = id;
+    this.recentOrderId = this.#views > 0 ? id : null;
     this.page = 1;
     this.state = { status: "idle" };
     if (this.#views > 0) void this.loadPage(1);

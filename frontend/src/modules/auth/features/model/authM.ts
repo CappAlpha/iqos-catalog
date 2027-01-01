@@ -37,10 +37,6 @@ export class AuthModel {
     return this.session?.reconcile(verifyProfile) ?? Promise.resolve();
   }
 
-  async restore(expectedView: TAuthView): Promise<void> {
-    if (this.view === expectedView) await this.session?.restore();
-  }
-
   watchLogout(): () => void {
     return this.session?.watchLogout() ?? (() => {});
   }

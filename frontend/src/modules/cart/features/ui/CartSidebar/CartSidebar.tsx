@@ -34,8 +34,7 @@ export const CartSidebar = observer(() => {
   const canSignIn =
     auth.view.status === "guest" ||
     auth.view.status === "expired" ||
-    auth.view.status === "blocked" ||
-    auth.view.status === "restore-required";
+    auth.view.status === "blocked";
   const showRetry =
     !isPending && (isReserveCatalog || hasCatalogError || needsCatalogCheck);
 

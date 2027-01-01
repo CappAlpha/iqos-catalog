@@ -1,5 +1,5 @@
 import { observer } from "mobx-react-lite";
-import { use, useEffect } from "react";
+import { use, useLayoutEffect } from "react";
 
 import { authFormRoute, useAuth } from "@/modules/auth";
 import { ROUTES } from "@/shared/config/routes";
@@ -16,7 +16,7 @@ export const CartHistory = observer(() => {
   const orders = use(OrdersContext);
   const ownerId = user?.id;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (ownerId) return orders?.open();
   }, [orders, ownerId]);
 

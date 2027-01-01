@@ -42,10 +42,12 @@ it("загружает историю только в открытой корз�
   expect(fetchOrders).not.toHaveBeenCalled();
   closeGuestCart();
   orders.setOwner("owner-a");
+  orders.orderCreated("first");
   expect(fetchOrders).not.toHaveBeenCalled();
 
   const closeCart = orders.open();
   await ready();
+  expect(orders.recentOrderId).toBeNull();
   orders.setPage(0);
   orders.setPage(4);
   expect(fetchOrders).toHaveBeenCalledTimes(1);
@@ -118,7 +120,7 @@ it("при выходе очищает кеш и не переносит зап�
   expect(client.getQueriesData({ queryKey })).toEqual([]);
 });
 
-it("после покупки обновляет первую страницу, сохраняет ID для подсветки и повторяет только чтение после ошибки", async () => {
+it("после покупки подсвечивает заказ до закрытия истории и повторяет только чтение после ошибки", async () => {
   const { orders, fetchOrders, ready } = setup();
   const updated = pageWith(1, ["other-purchase", "new-order"], 25);
   fetchOrders
@@ -127,7 +129,7 @@ it("после покупки обновляет первую страницу, 
     .mockRejectedValueOnce(new ApiError("NETWORK_UNCERTAIN"))
     .mockResolvedValueOnce(updated);
   orders.setOwner("owner-a");
-  orders.open();
+  const closeCart = orders.open();
   await ready();
   orders.setPage(2);
   await ready();
@@ -142,8 +144,12 @@ it("после покупки обновляет первую страницу, 
   expect(orders.recentOrderId).toBe("new-order");
   expect(orders.state).toEqual({ status: "ready", items: updated.items });
   expect(fetchOrders.mock.calls.map(([, page]) => page)).toEqual([1, 2, 1, 1]);
-  orders.setOwner(null);
+  closeCart();
+  const closeAccount = orders.open();
+  await ready();
   expect(orders.recentOrderId).toBeNull();
+  expect(orders.state).toEqual({ status: "ready", items: updated.items });
+  closeAccount();
 });
 
 it("при отказе в доступе скрывает историю и очищает кеш только текущего владельца и стенда", async () => {

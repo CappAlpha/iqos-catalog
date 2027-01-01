@@ -39,8 +39,6 @@ export class AuthSession {
   #refreshing: Promise<IAccess | null> | null = null;
   #profileCheck: { scope: AbortController; result: Promise<void> } | null =
     null;
-  #hasActivated = false;
-  #confirmedGeneration: string | null = null;
   #changing = false;
   #view: TAuthView = { status: "loading" };
   private readonly api: Pick<ApiClient, "me" | "logoutAll">;
@@ -60,13 +58,6 @@ export class AuthSession {
     this.publish = publish;
   }
 
-  restore(): Promise<void> {
-    if (this.#view.status !== "restore-required") return Promise.resolve();
-
-    this.#confirmedGeneration = this.#generation;
-    return this.reconcile();
-  }
-
   watchLogout(): () => void {
     return (
       this.coordination.watchLogout?.((generation) => {
@@ -77,8 +68,12 @@ export class AuthSession {
           if (generation !== this.#generation) return;
         }
         if (marker) {
-          if (marker.generation !== generation || !this.canRestore(marker))
+          if (marker.generation !== generation) return;
+          if (marker.phase === "logout-pending") {
+            this.observe(marker);
             return;
+          }
+          if (!this.canRestore(marker)) return;
           this.observe(marker);
         }
         if (this.#view.status === "logout-pending") return;
@@ -258,10 +253,16 @@ export class AuthSession {
           phase: "logout-pending",
         } as const;
         allUnconfirmed ||= marker.allUnconfirmed === true;
+        const didWritePending = this.persistLogout({
+          ...pending,
+          allUnconfirmed,
+        });
         isPendingStored =
-          this.persistLogout({ ...pending, allUnconfirmed }) ||
-          marker.phase === "logout-pending";
-        if (!isPendingStored) this.coordination.notifyLogout?.(generation);
+          didWritePending ||
+          marker.phase === "logout-pending" ||
+          this.coordination.saveLogoutIntent?.(generation, allUnconfirmed) ===
+            true;
+        if (!didWritePending) this.coordination.notifyLogout?.(generation);
 
         if (all && access) {
           try {
@@ -290,6 +291,7 @@ export class AuthSession {
         }
 
         if (!isGuestStored) this.persistLogout(guest);
+        this.coordination.clearLogoutIntent?.(generation);
         if (!isAllConfirmed) this.showLogoutState("guest", allUnconfirmed);
       });
     } catch {
@@ -397,23 +399,19 @@ export class AuthSession {
         return null;
       }
       if (marker.phase !== "ready") return null;
-      // A ready marker can survive both a failed logout write and a failed revoke.
-      if (
-        !this.#hasActivated &&
-        marker.generation !== this.#confirmedGeneration
-      ) {
-        const hasPendingLogout = await this.channel.hasPendingLogout?.();
+      if (!previous && this.channel.hasPendingLogout) {
+        const hasPendingLogout = await this.channel.hasPendingLogout();
         this.assertCurrent(scope);
         if (hasPendingLogout) {
           this.showLogoutState(
             "logout-pending",
             marker.allUnconfirmed === true,
           );
-        } else {
-          this.setView({
-            status: marker.generation ? "restore-required" : "guest",
-          });
+          return null;
         }
+      }
+      if (!marker.generation) {
+        this.setView({ status: "guest" });
         return null;
       }
 
@@ -438,9 +436,7 @@ export class AuthSession {
           return null;
         }
         const phase = isSessionRejected(failure)
-          ? previous || marker.generation
-            ? "expired"
-            : "guest"
+          ? "expired"
           : isDefiniteRefusal(failure)
             ? "ready"
             : "blocked";
@@ -450,8 +446,7 @@ export class AuthSession {
         if (phase === "ready") throw failure;
         return null;
       }
-      const generation = marker.generation || crypto.randomUUID();
-      this.write({ generation, phase: "ready" });
+      this.write({ ...marker, phase: "ready" });
       if (!scope.signal.aborted) this.activate(access);
       return access;
     });
@@ -518,7 +513,6 @@ export class AuthSession {
   private observe(marker: ISessionMarker): void {
     if (marker.generation !== this.#generation) {
       this.#generation = marker.generation;
-      this.#confirmedGeneration = null;
       this.clearAccess();
       this.setView({ status: "loading" });
     }
@@ -559,7 +553,6 @@ export class AuthSession {
   }
 
   private activate(access: IAccess): void {
-    this.#hasActivated = true;
     this.#access = access;
     this.setView({ status: "active", user: access.user });
   }

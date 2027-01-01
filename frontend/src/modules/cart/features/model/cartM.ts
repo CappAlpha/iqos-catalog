@@ -52,7 +52,7 @@ type TItemAvailability =
 
 const CART_TRANSITION_MS = 400;
 const UNDO_TRANSITION_MS = 600;
-let nextCartToasterId = 0;
+let nextCartToastGroupId = 0;
 
 type TCartScope = {
   ownerId: string | null;
@@ -82,7 +82,7 @@ export class CartM {
   displayedItems: TCartItem[] = [];
   guestItems: TCartItem[] = [];
   ownerId: string | null = null;
-  ownerToasterId: string | null = null;
+  ownerToastGroup: string | null = null;
   pendingAttempt: TOrderAttempt | null = null;
   isInitialized = false;
   isLoadingStorage = false;
@@ -250,8 +250,8 @@ export class CartM {
   setOwner = (ownerId: string | null, send: TCreateOrder | null) => {
     if (ownerId === this.ownerId) return;
 
-    if (this.ownerToasterId) dismissToastGroup(this.ownerToasterId);
-    this.ownerToasterId = ownerId ? `cart-${++nextCartToasterId}` : null;
+    if (this.ownerToastGroup) dismissToastGroup(this.ownerToastGroup);
+    this.ownerToastGroup = ownerId ? `cart-${++nextCartToastGroupId}` : null;
     this.#scope.controller.abort();
     this.#scope = createScope(ownerId, send);
     this.#needsStorageReconcile = false;
@@ -280,8 +280,8 @@ export class CartM {
 
   private notify(options: Parameters<typeof showToast>[0]) {
     showToast(
-      this.ownerToasterId
-        ? { ...options, toasterId: this.ownerToasterId }
+      this.ownerToastGroup
+        ? { ...options, group: this.ownerToastGroup }
         : options,
     );
   }

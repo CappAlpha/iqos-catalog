@@ -92,10 +92,7 @@ function fixture(
       views,
       view: () => views.at(-1),
       createModel: () => new AuthModel(createSession),
-      open: async () => {
-        await session.reconcile();
-        await session.restore();
-      },
+      open: () => session.reconcile(),
     };
   };
   return { coordination, channel, api, tab };
@@ -104,6 +101,45 @@ function fixture(
 const credentials = { username: "Alice", password: "A test password only" };
 const invalidSession = new ApiError("SESSION_INVALID", 401);
 const expiredAccess = new ApiError("ACCESS_EXPIRED", 401);
+
+function stubBrowserStorage(
+  coordination: IAuthCoordination,
+  allowsCookies = true,
+) {
+  const origin = "https://api.example.test";
+  let stored = JSON.stringify(coordination.read());
+  let isWritable = true;
+  let cookie = "";
+  vi.stubGlobal("document", {
+    get cookie() {
+      return cookie;
+    },
+    set cookie(value: string) {
+      if (allowsCookies)
+        cookie = value.includes("Max-Age=0") ? "" : value.split(";")[0];
+    },
+  });
+  vi.stubGlobal("localStorage", {
+    getItem: () => stored,
+    setItem: (_key: string, value: string) => {
+      if (!isWritable) throw new Error("storage is read-only");
+      stored = value;
+    },
+  });
+  vi.stubGlobal("navigator", {
+    onLine: true,
+    locks: {
+      request: (_key: string, operation: () => unknown) =>
+        coordination.lock(operation),
+    },
+  });
+  return {
+    coordinate: () => createAuthCoordination(origin, false),
+    setWritable: (value: boolean) => {
+      isWritable = value;
+    },
+  };
+}
 
 function pageEvents(auth: AuthModel) {
   const origin = "https://api.example.test";
@@ -174,11 +210,7 @@ describe("Проверка сессии при возврате на стран�
       const auth = tab().createModel();
       const page = pageEvents(auth);
       try {
-        await vi.waitFor(() =>
-          expect(auth.view.status).toBe("restore-required"),
-        );
-        await auth.restore(auth.view);
-        expect(auth.user).toEqual(user);
+        await vi.waitFor(() => expect(auth.user).toEqual(user));
         page.hide();
         expect(page.isMasked()).toBe(true);
 
@@ -222,9 +254,7 @@ describe("Проверка сессии при возврате на стран�
     const auth = tab().createModel();
     const page = pageEvents(auth);
     try {
-      await vi.waitFor(() => expect(auth.view.status).toBe("restore-required"));
-      await auth.restore(auth.view);
-      expect(auth.user).toEqual(alice.user);
+      await vi.waitFor(() => expect(auth.user).toEqual(alice.user));
       page.hide();
       page.restore();
       page.show();
@@ -449,21 +479,26 @@ describe("Восстановление сессии", () => {
     expect(channel.refresh).toHaveBeenCalledTimes(2);
   });
 
-  it("не запускает обновление в новой вкладке, открытой посреди чужого refresh", async () => {
+  it("восстанавливает вход новой вкладки после обновления сессии предыдущей", async () => {
     const { channel, tab } = fixture();
     const first = tab();
     const second = tab();
     const reply = deferred<unknown>();
-    channel.refresh.mockReturnValueOnce(reply.promise);
+    const refreshed = token("Alice", 2);
+    channel.refresh
+      .mockReturnValueOnce(reply.promise)
+      .mockResolvedValueOnce(refreshed);
 
     const opening = first.open();
     await vi.waitFor(() => expect(channel.refresh).toHaveBeenCalledOnce());
     const checking = second.session.reconcile();
+    expect(second.view()).toEqual({ status: "loading" });
+    expect(channel.refresh).toHaveBeenCalledOnce();
     reply.resolve(token("Alice", 1));
     await Promise.all([opening, checking]);
 
-    expect(channel.refresh).toHaveBeenCalledOnce();
-    expect(second.view()).toEqual({ status: "restore-required" });
+    expect(channel.refresh).toHaveBeenCalledTimes(2);
+    expect(second.view()).toEqual({ status: "active", user: refreshed.user });
   });
 });
 
@@ -661,55 +696,42 @@ describe("Вход и выход", () => {
     );
   });
 
-  it("требует явного подтверждения в новой вкладке после сбоя записи и отзыва", async () => {
+  it("после сбоя записи и отзыва продолжает выход в новой вкладке без восстановления аккаунта", async () => {
     const { channel, tab, coordination } = fixture({
       generation: "session-a",
       phase: "ready",
     });
-    const first = tab();
+    const browser = stubBrowserStorage(coordination);
+    const first = tab(browser.coordinate());
     const alice = token("Alice", 1);
     channel.refresh.mockResolvedValue(alice);
     await first.open();
-    const write = vi.spyOn(coordination, "write").mockImplementation(() => {
-      throw new ApiError("STORAGE_ERROR");
-    });
+    browser.setWritable(false);
     channel.logout.mockRejectedValueOnce(new ApiError("OFFLINE"));
 
     await first.session.logout(false);
-    expect(first.view()).toMatchObject({
-      status: "logout-pending",
-      isStored: false,
-    });
-    write.mockRestore();
-    const reopened = tab();
+    expect(first.view()).toEqual({ status: "logout-pending" });
+    browser.setWritable(true);
+    const reopened = tab(browser.coordinate());
     await reopened.session.reconcile();
 
-    expect(reopened.view()).toEqual({ status: "restore-required" });
+    expect(reopened.view()).toEqual({ status: "logout-pending" });
     expect(reopened.views.every((view) => view.status !== "active")).toBe(true);
+    expect(channel.refresh).toHaveBeenCalledOnce();
+
+    await reopened.session.logout(false);
+    expect(reopened.view()).toEqual({ status: "guest" });
+    expect(channel.logout).toHaveBeenCalledTimes(2);
+    const guest = tab(browser.coordinate());
+    await guest.open();
+    expect(guest.view()).toEqual({ status: "guest" });
     expect(channel.refresh).toHaveBeenCalledOnce();
   });
 
   it("скрывает владельца во второй вкладке и не отзывает сессию нового владельца при повторе", async () => {
     const { channel, tab, coordination } = fixture();
-    const origin = "https://api.example.test";
-    let stored = JSON.stringify(coordination.read());
-    let isWritable = true;
-    vi.stubGlobal("localStorage", {
-      getItem: () => stored,
-      setItem: (_key: string, value: string) => {
-        if (!isWritable) throw new Error("storage is read-only");
-        stored = value;
-      },
-    });
-    vi.stubGlobal("navigator", {
-      onLine: true,
-      locks: {
-        request: (_key: string, operation: () => unknown) =>
-          coordination.lock(operation),
-      },
-    });
-    const model = () =>
-      tab(createAuthCoordination(origin, false)).createModel();
+    const browser = stubBrowserStorage(coordination, false);
+    const model = () => tab(browser.coordinate()).createModel();
     const first = model();
     const second = model();
     const alice = token("Alice", 1);
@@ -720,12 +742,8 @@ describe("Вход и выход", () => {
     const stopSecond = second.watchLogout();
     try {
       await Promise.all([first.reconcile(), second.reconcile()]);
-      await Promise.all([
-        first.restore(first.view),
-        second.restore(second.view),
-      ]);
       expect(second.user).toEqual(alice.user);
-      isWritable = false;
+      browser.setWritable(false);
       channel.logout.mockRejectedValueOnce(new ApiError("OFFLINE"));
 
       await first.logout();
@@ -737,7 +755,7 @@ describe("Вход и выход", () => {
         isStored: false,
       });
 
-      isWritable = true;
+      browser.setWritable(true);
       const replacement = model();
       channel.issue.mockReturnValueOnce(login.promise);
       channel.refresh.mockResolvedValue(boris);
@@ -769,7 +787,6 @@ describe("Вход и выход", () => {
     const reopened = tab();
 
     await reopened.session.reconcile();
-    await reopened.session.restore();
 
     expect(reopened.view()).toEqual({ status: "logout-pending" });
     expect(channel.refresh).not.toHaveBeenCalled();

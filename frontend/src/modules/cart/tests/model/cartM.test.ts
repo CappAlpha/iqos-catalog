@@ -450,15 +450,15 @@ it("закрывает уведомления заказа и корзины п�
   expect(oldGroup).toEqual(expect.any(String));
   expect(nextGroup).toEqual(expect.any(String));
   expect(nextGroup).not.toBe(oldGroup);
-  expect(added).toMatchObject({ description: block.name, toasterId: oldGroup });
-  expect(ordered).toMatchObject({ toasterId: oldGroup });
+  expect(added).toMatchObject({ description: block.name, group: oldGroup });
+  expect(ordered).toMatchObject({ group: oldGroup });
   expect(ordered?.description).toContain(receipt.id);
   expect(nextOwner).toMatchObject({
     description: pack.name,
-    toasterId: nextGroup,
+    group: nextGroup,
   });
   expect(guest).toMatchObject({ description: pack.name });
-  expect(guest).not.toHaveProperty("toasterId");
+  expect(guest).not.toHaveProperty("group");
 });
 
 it("ждёт нового подтверждения количества, сохранённого в другой вкладке", async () => {

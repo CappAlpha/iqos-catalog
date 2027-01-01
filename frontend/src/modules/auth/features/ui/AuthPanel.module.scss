@@ -19,16 +19,70 @@
 }
 
 .auth-panel__form {
+  --field-size: 44px;
+  --field-radius: 8px;
+  --field-error: color-mix(in srgb, var(--additional-red) 68%, var(--black));
+
   gap: 16px;
 }
 
 .auth-panel__field input {
+  min-width: 0;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--field-size);
   padding: 8px 12px;
   border: 1px solid var(--gray-border);
-  border-radius: 8px;
+  border-radius: var(--field-radius);
   font: inherit;
+}
+
+.auth-panel__field input[aria-invalid="true"] {
+  border-color: var(--field-error);
+}
+
+.auth-panel__password {
+  position: relative;
+  min-width: 0;
+}
+
+.auth-panel__password input {
+  display: block;
+  padding-inline-end: var(--field-size);
+}
+
+.auth-panel__password input::-ms-reveal {
+  display: none;
+}
+
+.auth-panel__password-toggle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: var(--field-size);
+  display: grid;
+  place-items: center;
+  color: var(--gray);
+  border-radius: var(--field-radius);
+}
+
+.auth-panel__password-toggle:hover,
+.auth-panel__password-toggle:focus-visible {
+  color: var(--dark-gray);
+  background: var(--gray-shadow);
+}
+
+.auth-panel__password-toggle:focus-visible {
+  outline-offset: -4px;
+}
+
+.auth-panel__hint,
+.auth-panel__field .auth-panel__error {
+  font-size: 0.93rem;
+  line-height: 1.4;
+}
+
+.auth-panel__hint {
+  color: var(--gray);
 }
 
 .auth-panel__actions {
@@ -39,5 +93,5 @@
 }
 
 .auth-panel__error {
-  color: var(--additional-red);
+  color: var(--field-error);
 }

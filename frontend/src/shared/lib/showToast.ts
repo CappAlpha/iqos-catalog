@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { type ExternalToast, toast, type ToastT } from "sonner";
 
 interface IToastOptions {
@@ -7,13 +8,23 @@ interface IToastOptions {
   buttonLabel?: string;
   action?: () => void;
   duration?: ToastT["duration"];
-  position?: ToastT["position"];
-  toasterId?: string;
+  group?: string;
 }
 
-export const dismissToastGroup = (toasterId: string): void => {
+const groupClassName = (group: string) => `auth-private ${group}`;
+const groupVisibility = (group: string) => `--toast-${group}-visibility`;
+
+export const visibleToastGroup = (
+  group: string | null,
+): CSSProperties | undefined =>
+  group ? { [groupVisibility(group)]: "visible" } : undefined;
+
+export const dismissToastGroup = (group: string): void => {
   for (const notification of toast.getToasts()) {
-    if ("toasterId" in notification && notification.toasterId === toasterId)
+    if (
+      "className" in notification &&
+      notification.className === groupClassName(group)
+    )
       toast.dismiss(notification.id);
   }
 };
@@ -25,19 +36,18 @@ export const showToast = ({
   buttonLabel,
   action,
   duration = 5000,
-  position,
-  toasterId,
+  group,
 }: IToastOptions) => {
   const options: ExternalToast = {
     duration,
   };
 
-  if (position !== undefined) {
-    options.position = position;
-  }
-
-  if (toasterId !== undefined) {
-    options.toasterId = toasterId;
+  if (group) {
+    options.className = groupClassName(group);
+    const style: CSSProperties & { "--toast-visibility": string } = {
+      "--toast-visibility": `var(${groupVisibility(group)}, hidden)`,
+    };
+    options.style = style;
   }
 
   if (description) {

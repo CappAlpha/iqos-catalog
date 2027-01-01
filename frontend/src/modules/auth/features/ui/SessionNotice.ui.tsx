@@ -14,13 +14,6 @@ export const SessionNotice = observer(() => {
   switch (view.status) {
     case "loading":
       return <p role="status">Проверяем сессию…</p>;
-    case "restore-required":
-      return (
-        <div className={s["auth-panel__actions"]}>
-          <p role="status">Подтвердите восстановление сохранённого входа.</p>
-          <Button onClick={() => auth.restore(view)}>Восстановить вход</Button>
-        </div>
-      );
     case "unavailable":
       return (
         <div className={s["auth-panel__actions"]}>

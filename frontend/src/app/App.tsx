@@ -1,5 +1,4 @@
 import { reaction } from "mobx";
-import { observer } from "mobx-react-lite";
 import { queryClient } from "mobx-tanstack-query/preset";
 import { Suspense, useEffect } from "react";
 import { preconnect, prefetchDNS } from "react-dom";
@@ -17,6 +16,7 @@ import {
 import { API_ORIGIN, IQOS_ORIGIN } from "@/shared/config/env";
 import { IS_ANDROID, IS_CAPACITOR } from "@/shared/config/platform";
 import { useVh } from "@/shared/hooks/useVh";
+import { visibleToastGroup } from "@/shared/lib/showToast";
 import { PageLoader } from "@/shared/ui/PageLoader";
 
 import { AppRoutes } from "./routes/AppRoutes";
@@ -38,22 +38,6 @@ const checkForAndroidUpdate = () => {
       console.error("Ошибка проверки обновления приложения", error);
     });
 };
-
-const AppToaster = observer(() => (
-  <div className="toast-layer">
-    <Toaster position="top-center" richColors className="toast-root" />
-    <div className="auth-private">
-      <Toaster
-        id={cartM.ownerToasterId ?? "inactive-cart"}
-        position="bottom-center"
-        hotkey={["altKey", "shiftKey", "KeyT"]}
-        mobileOffset={{ bottom: "calc(var(--bottom-nav-height) + 16px)" }}
-        richColors
-        className="toast-root"
-      />
-    </div>
-  </div>
-));
 
 const App = () => {
   preconnect(IQOS_ORIGIN);
@@ -97,7 +81,12 @@ const App = () => {
           </Suspense>
         </OrdersContext>
       </AuthContext>
-      <AppToaster />
+      <div
+        className="toast-layer"
+        style={visibleToastGroup(cartM.ownerToastGroup)}
+      >
+        <Toaster position="top-center" richColors className="toast-root" />
+      </div>
     </>
   );
 };

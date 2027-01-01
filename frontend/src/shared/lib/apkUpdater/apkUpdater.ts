@@ -77,7 +77,6 @@ const downloadAndOpenInstaller = async (
       type: "info",
       description: "Пожалуйста, подождите. Установщик откроется автоматически.",
       duration: 15_000,
-      position: "bottom-right",
     });
 
     const fileName = `update-${version}.apk`;
@@ -104,7 +103,6 @@ const downloadAndOpenInstaller = async (
       type: "error",
       description: "Не удалось скачать файл. Попробуйте позже.",
       duration: 5_000,
-      position: "bottom-right",
     });
   } finally {
     isDownloadInProgress = false;
@@ -164,7 +162,6 @@ const runUpdateCheck = async (): Promise<void> => {
         void downloadAndOpenInstaller(downloadUrl, remoteVersion);
       },
       duration: 60_000,
-      position: "bottom-right",
     });
   } catch (error) {
     console.error("Ошибка проверки обновлений:", error);
